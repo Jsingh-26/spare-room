@@ -9,14 +9,20 @@
 <body data-phase="idle">
 <div class="aura" aria-hidden="true"><i></i><i></i><i></i></div>
 <canvas id="stage" aria-hidden="true"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
 
 <header class="top">
   <div class="brand"><i></i>Spare Room</div>
   <ol class="steps" id="steps" aria-label="Progress"><li data-s="scan">Scan</li><li data-s="safe">Safe clean</li><li data-s="picks">Your picks</li><li data-s="done">Done</li></ol>
-  <button class="admin" id="admin" type="button"></button>
+  <nav class="tools" id="tools">
+    <button type="button" data-tool="apps"></button>
+    <button type="button" data-tool="startup"></button>
+    <button type="button" data-tool="virus"></button>
+    <button class="admin" id="admin" type="button"></button>
+  </nav>
 </header>
 
-<div id="chips" class="chips" aria-hidden="true"></div>
+<div id="orbs" class="orbs"></div>
 
 <section class="headline" id="headline" aria-live="polite">
   <span class="kicker" id="kicker"></span>
@@ -40,9 +46,8 @@
     </header>
     <p class="c-what" id="c-what"></p>
     <div class="c-method" id="c-method"></div>
-    <div class="c-bar" id="c-bar"></div>
-    <ul class="c-list" id="c-list"></ul>
-    <footer><button class="ghost" id="c-skip" type="button">Skip</button><button class="primary" id="c-go" type="button"></button></footer>
+    <div class="c-body" id="c-body"></div>
+    <footer id="c-foot"><span class="c-note" id="c-note"></span><button class="ghost" id="c-skip" type="button">Skip</button><button class="primary" id="c-go" type="button"></button></footer>
   </article>
 </div>
 

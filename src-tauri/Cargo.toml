@@ -1,6 +1,6 @@
 [package]
 name = "spare-room"
-version = "1.1.0"
+version = "1.2.0"
 description = "Offline Windows cleanup app"
 edition = "2021"
 publish = false
@@ -28,7 +28,13 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_WindowsAndMessaging",
   "Win32_Storage_FileSystem",
   "Win32_Storage_Packaging_Appx",
+  "Win32_System_Threading",
+  "Win32_System_Registry",
 ] }
+# Registry reading for the installed-apps and startup lists.
+winreg = "0.56"
+# Windows' own package manager, to list and remove Store apps (same as Settings > Installed apps).
+windows = { version = "0.62", features = ["Management_Deployment", "ApplicationModel", "Foundation", "Foundation_Collections", "Storage"] }
 
 [profile.release]
 opt-level = "s"

@@ -173,3 +173,57 @@ pub fn show_in_explorer(path: &Path) {
         let _ = path;
     }
 }
+
+/// Runs a program through the Windows shell (so its own admin prompt can show) and waits for it to close.
+#[cfg(windows)]
+pub fn run_and_wait(verb: &str, file: &str, args: &str) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let v = wide(std::ffi::OsStr::new(verb));
+    let f = wide(std::ffi::OsStr::new(file));
+    let a = wide(std::ffi::OsStr::new(args));
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = v.as_ptr();
+    info.lpFile = f.as_ptr();
+    info.lpParameters = if args.is_empty() { std::ptr::null() } else { a.as_ptr() };
+    info.nShow = SW_SHOWNORMAL as _;
+    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+        return Err("The uninstaller didn't start, or its admin prompt was cancelled".into());
+    }
+    if !info.hProcess.is_null() {
+        unsafe {
+            WaitForSingleObject(info.hProcess, INFINITE);
+            CloseHandle(info.hProcess);
+        }
+    }
+    Ok(())
+}
+#[cfg(not(windows))]
+pub fn run_and_wait(_verb: &str, _file: &str, _args: &str) -> Result<(), String> {
+    Err("Windows only".into())
+}
+
+/// Opens a Windows page by its own address (ms-settings:..., windowsdefender:). Local only.
+pub fn open_windows_page(uri: &str) -> bool {
+    const ALLOWED: &[&str] = &["ms-settings:appsfeatures", "ms-settings:startupapps", "windowsdefender:"];
+    if !ALLOWED.contains(&uri) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let verb = wide(std::ffi::OsStr::new("open"));
+        let file = wide(std::ffi::OsStr::new(uri));
+        let h = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL as _) };
+        (h as isize) > 32
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}

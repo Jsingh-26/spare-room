@@ -68,7 +68,7 @@ export function createStage(canvas) {
 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const st = {
-    t: 0, lit: 0, scanning: false, scanT: 0, burstT: -1, flashT: -1, shift: 0, shiftTo: 0,
+    t: 0, lit: 0, zoom: 1, zoomTo: 1, scanning: false, scanT: 0, burstT: -1, flashT: -1, shift: 0, shiftTo: 0,
     target: { used: 0.5, found: 0, sel: 0 }, cur: { used: 0, found: 0, sel: 0 },
   };
 
@@ -92,6 +92,14 @@ export function createStage(canvas) {
       return { x: (v.x + 1) / 2 * canvas.clientWidth, y: (1 - v.y) / 2 * canvas.clientHeight, z: v.z };
     },
     time() { return st.t; },
+    // Where the jar is on screen, so the category icons can sit beside it.
+    jar() {
+      const mid = api.project(0, H / 2 + 0.06, 0), edge = api.project(RAD, H / 2 + 0.06, 0);
+      const top = api.project(0, H + 0.06, 0), bot = api.project(0, 0.06, 0), fill = api.project(0, api.topY(), 0);
+      return { cx: mid.x, cy: mid.y, r: Math.abs(edge.x - mid.x), top: top.y, bottom: bot.y, fillY: fill.y, ppu: Math.abs(edge.x - mid.x) / RAD, zoom: st.zoom };
+    },
+    shiftPx(px, ppu) { st.shiftTo = ppu ? -px / ppu : 0; },
+    zoom(z) { st.zoomTo = z; },
   };
 
   let last = performance.now();
@@ -102,8 +110,9 @@ export function createStage(canvas) {
     rim.intensity = 180 * e; key.intensity = 2.2 * e; S.environmentIntensity = 0.05 + 0.85 * e; amb.intensity = 0.15 * e;
 
     const a = reduce ? -0.3 : -0.3 + Math.sin(st.t * 0.08) * 0.35;
-    st.shift = damp(st.shift, st.shiftTo, 4, dt);
-    cam.position.set(Math.sin(a) * 13.4 + st.shift, 2.4, Math.cos(a) * 13.4); cam.lookAt(st.shift, 0.55, 0);
+    st.shift = damp(st.shift, st.shiftTo, 4, dt); st.zoom = damp(st.zoom, st.zoomTo, 4, dt);
+    const D = 13.4 * st.zoom;
+    cam.position.set(Math.sin(a) * D + st.shift, 2.4 * st.zoom, Math.cos(a) * D); cam.lookAt(st.shift, 0.55 + (st.zoom - 1) * 1.2, 0);
     if (st.flashT >= 0) {
       st.flashT += dt; const f = Math.min(1, st.flashT / 1.4);
       flashRing.scale.setScalar(1.4 + f * 9); flashRing.material.opacity = 0.9 * (1 - f);

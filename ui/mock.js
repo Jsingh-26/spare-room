@@ -1,6 +1,6 @@
 // Sample data so the screen can be previewed in an ordinary browser. Not used inside the app.
 const GB = 1e9, now = Date.now() / 1000;
-const it = (path, size, days, note) => ({ path, size, modified: now - days * 86400, ...(note ? { note } : {}) });
+const it = (path, size, days, note) => ({ path, size, modified: now - days * 86400, created: now - (days + 3 + (size % 40)) * 86400, ...(note ? { note } : {}) });
 const CATS = [
   { id: 'user_temp', size: 2.1 * GB, count: 4210, method: 'delete', needs_admin: false, review: false, items: [it('C:\\Users\\you\\AppData\\Local\\Temp\\setup_cache.bin', 0.4 * GB, 9)], truncated: true },
   { id: 'browser_cache', size: 4.6 * GB, count: 31877, method: 'delete', needs_admin: false, review: false, items: [it('C:\\Users\\you\\AppData\\Local\\Google\\Chrome\\User Data\\Default\\Cache\\Cache_Data\\data_3', 0.2 * GB, 1)], truncated: true },
@@ -20,6 +20,27 @@ const CATS = [
   { id: 'windows_temp', size: 3.8 * GB, count: 900, method: 'delete', needs_admin: true, review: false, items: [], truncated: false },
   { id: 'update_cache', size: 6.3 * GB, count: 120, method: 'delete', needs_admin: true, review: false, items: [], truncated: false },
 ];
+
+const app = (name, publisher, gb, days, kind, flag, all) => ({ id: (kind === 'store' ? 's:' : 'd:u:') + name, name, publisher, version: '1.0', size: gb * GB, installed: now - days * 86400, kind, all_users: !!all, often_unneeded: !!flag });
+let APPS = [
+  app('Microsoft Visual Studio Code', 'Microsoft Corporation', 0.42, 60, 'desktop', false, true),
+  app('Candy Crush Saga', 'king.com', 0.31, 400, 'store', true),
+  app('Spotify', 'Spotify AB', 0.36, 210, 'store', true),
+  app('Zoom Workplace', 'Zoom Communications', 0.52, 120, 'desktop'),
+  app('McAfee LiveSafe', 'McAfee, LLC', 1.1, 420, 'desktop', true, true),
+  app('Blender', 'Blender Foundation', 1.6, 180, 'desktop', false, true),
+  app('Clipchamp', 'Microsoft Corp.', 0.21, 400, 'store', true),
+  app('Notepad++', 'Notepad++ Team', 0.015, 30, 'desktop', false, true),
+  app('Microsoft Solitaire Collection', 'Microsoft Studios', 0.12, 400, 'store', true),
+  app('Python 3.12', 'Python Software Foundation', 0.21, 90, 'desktop'),
+];
+const STARTUP = [
+  { id: 'ur:OneDrive', name: 'OneDrive', command: '"C:\\Users\\you\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe" /background', scope: 'you', enabled: true, needs_admin: false },
+  { id: 'ur:Spotify', name: 'Spotify', command: 'C:\\Users\\you\\AppData\\Roaming\\Spotify\\Spotify.exe /minimized', scope: 'you', enabled: true, needs_admin: false },
+  { id: 'ur:Zoom', name: 'Zoom', command: '"C:\\Users\\you\\AppData\\Roaming\\Zoom\\bin\\Zoom.exe" --autostart', scope: 'you', enabled: false, needs_admin: false },
+  { id: 'mr:SecurityHealth', name: 'Windows Security notification icon', command: '%windir%\\system32\\SecurityHealthSystray.exe', scope: 'everyone', enabled: true, needs_admin: true },
+  { id: 'uf:Send to OneNote.lnk', name: 'Send to OneNote', command: 'C:\\Users\\you\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Send to OneNote.lnk', scope: 'you', enabled: true, needs_admin: false },
+];
 export function mockApi() {
   const handlers = {};
   const store = new URLSearchParams(location.search).has('store'); // preview the Store build
@@ -29,6 +50,12 @@ export function mockApi() {
     listen: async (ev, cb) => { handlers[ev] = cb; return () => delete handlers[ev]; },
     invoke: async (cmd, args) => {
       if (cmd === 'bin_size') return bin;
+      if (cmd === 'list_apps') { await new Promise((r) => setTimeout(r, 300)); return APPS.map((a) => ({ ...a })); }
+      if (cmd === 'uninstall_app') { await new Promise((r) => setTimeout(r, 1500)); APPS = APPS.filter((a) => a.id !== args.id); return { removed: true }; }
+      if (cmd === 'startup_list') return STARTUP.map((a) => ({ ...a }));
+      if (cmd === 'startup_set') { const a = STARTUP.find((x) => x.id === args.id); if (a) a.enabled = args.on; return null; }
+      if (cmd === 'defender_scan') { await new Promise((r) => setTimeout(r, 4000)); return { outcome: 'clean', detail: 'Scan starting...\nScan finished.' }; }
+      if (cmd === 'open_windows_page') return true;
       if (cmd === 'system_info') return { drive: { letter: 'C:', total: 476 * GB, free }, is_admin: false, packaged: store, version: 'preview' };
       if (cmd === 'scan') {
         for (const c of cats) { await new Promise((r) => setTimeout(r, window.__fast ? 0 : 260)); handlers['scan-progress']?.({ payload: c }); }

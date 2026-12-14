@@ -6,6 +6,8 @@ A small Windows app that finds space you can get back on your C: drive and clean
 - **A guided flow in three steps.** Scan, then one button cleans what is safe (temp files, caches, crash reports, extra copies of files, empty folders), then you decide on the rest one card at a time.
 - **Safe items are pre-ticked; your own files never are.** Old downloads, large files, old installers and the Recycle Bin each wait for your tick.
 - **Your own files go to the Recycle Bin**, so you can restore them. Only temp files and caches, which rebuild themselves, are deleted for good.
+- **Lists like File Explorer.** Every file list shows name, folder, size, date modified and date created, and sorts by any of them (biggest first).
+- **Three tools in the header:** Apps (remove apps you don't use, each through its own uninstaller, one at a time), Startup (switch apps off at sign-in, the way Task Manager does, and back on any time) and Virus check (runs a Microsoft Defender quick scan).
 
 ## Install
 
@@ -37,6 +39,12 @@ Files that are in use (for example, a cache while the browser is open) are skipp
 
 **On purpose, it does not:** clean the registry (risky, no real gain), uninstall programs, delete `Windows.old`, restore points or the hibernation file, touch browser logins/history/cookies, or follow junctions and OneDrive cloud-only files (reading those would download them).
 
+## Apps, Startup and Virus check
+
+- **Apps** lists desktop apps (from Windows' Uninstall registry keys) and Store apps (from Windows' package manager), with size and install date. Common preinstalled extras are labelled "Often unneeded"; nothing is ever ticked for you. You tick apps, press Uninstall, and confirm each one in Spare Room; then the app's own uninstaller runs (Store apps are removed the way Settings removes them). Windows doesn't record when an app was last used, so that isn't shown.
+- **Startup** lists what Windows starts at sign-in (Run keys and Startup folders). The switch writes the same "approved" flag Task Manager writes, so switching back on restores it exactly. Entries for all users need admin rights.
+- **Virus check** starts Microsoft Defender's own quick scan (`MpCmdRun.exe -Scan -ScanType 1`) and shows its result. Spare Room has no virus scanner of its own. Defender itself may use Microsoft's cloud protection if that's switched on in Windows Security; that is Windows, not Spare Room.
+
 ## How it stays offline
 
 - The Rust side uses only `tauri`, `serde`, `walkdir`, `blake3`, `dirs` and `windows-sys`. No HTTP, TLS or socket library is in the build, and there is no auto-updater.
@@ -50,7 +58,7 @@ WebView2 itself is part of Windows and is updated by Windows Update, separately 
 
 ## Microsoft Store build
 
-The Store package (`packaging/`, built by `scripts/pack-msix.ps1` on Windows) is the same app. Packaged apps can't ask for admin rights, so the Store build leaves out the two admin circles (Windows temp and Update downloads). Everything else is identical.
+The Store package (`packaging/`, built by `scripts/pack-msix.ps1` on Windows) is the same app. Packaged apps can't ask for admin rights or change other apps, so the Store build leaves out the two admin circles (Windows temp and Update files), and its Apps and Startup lists open the matching Windows Settings page to make changes. Everything else is identical.
 
 ## Privacy
 

@@ -1,5 +1,6 @@
 // Spare Room UI: a guided flow on one 3D stage.
 //   Scan  ->  Scan complete  ->  Safe clean (pre-ticked, one button)  ->  Your picks (one card at a time)  ->  Done
+// Plus three tools in the header: Apps, Startup and Virus check.
 // It talks only to its own Rust backend through Tauri's local IPC.
 import { createStage } from './scene.js';
 import { icon } from './icons.js';
@@ -10,19 +11,20 @@ const api = T ? { invoke: T.core.invoke, listen: T.event.listen } : mockApi(); /
 
 // group 'safe' is ticked for you after the scan; group 'pick' is yours to decide, nothing ticked.
 const CATS = {
-  user_temp:      { group: 'safe', name: 'Temp files',       icon: 'file-clock',  what: 'Leftovers that apps forgot to remove.' },
-  browser_cache:  { group: 'safe', name: 'Browser cache',    icon: 'globe',       what: 'Saved copies of web pages. Logins, history and bookmarks stay.' },
-  crash_dumps:    { group: 'safe', name: 'Crash reports',    icon: 'bug',         what: 'Reports saved when apps crashed.' },
-  duplicates:     { group: 'safe', name: 'Duplicate copies', icon: 'copy',        what: 'Extra copies of the same file. One copy of each is always kept.' },
-  empty_folders:  { group: 'safe', name: 'Empty folders',    icon: 'folder-x',    what: 'Folders with nothing in them.' },
-  windows_temp:   { group: 'safe', name: 'Windows temp',     icon: 'monitor-cog', what: 'Windows’ own temporary files.' },
-  update_cache:   { group: 'safe', name: 'Update downloads', icon: 'refresh-cw',  what: 'Windows Update files that are already installed.' },
-  old_downloads:  { group: 'pick', name: 'Old downloads',    icon: 'download',    what: 'Files in Downloads that haven’t changed in 90 days. Tick the ones you don’t need.' },
-  large_files:    { group: 'pick', name: 'Large files',      icon: 'file-box',    what: 'Files over 1 GB in your folders. Tick only what you’re sure about.' },
-  old_installers: { group: 'pick', name: 'Old installers',   icon: 'package',     what: 'Setup files (.exe, .msi) in Downloads. The apps stay installed.' },
-  recycle_bin:    { group: 'pick', name: 'Recycle Bin',      icon: 'trash-2',     what: 'Empty it to get this space back.' },
+  user_temp:      { group: 'safe', name: 'Temp files',     color: '#FF922B', icon: 'file-clock',  what: 'Leftovers that apps forgot to remove.' },
+  browser_cache:  { group: 'safe', name: 'Browser cache',  color: '#339AF0', icon: 'globe',       what: 'Saved copies of web pages. Logins, history and bookmarks stay.' },
+  crash_dumps:    { group: 'safe', name: 'Crash reports',  color: '#FF6B6B', icon: 'bug',         what: 'Reports saved when apps crashed.' },
+  duplicates:     { group: 'safe', name: 'Duplicates',     color: '#9775FA', icon: 'copy',        what: 'Extra copies of the same file. One copy of each is always kept.' },
+  empty_folders:  { group: 'safe', name: 'Empty folders',  color: '#FCC419', icon: 'folder-x',    what: 'Folders with nothing in them.' },
+  windows_temp:   { group: 'safe', name: 'Windows temp',   color: '#20C997', icon: 'monitor-cog', what: 'Windows’ own temporary files.' },
+  update_cache:   { group: 'safe', name: 'Update files',   color: '#22B8CF', icon: 'refresh-cw',  what: 'Windows Update files that are already installed.' },
+  recycle_bin:    { group: 'pick', name: 'Recycle Bin',    color: '#94D82D', icon: 'trash-2',     what: 'Empty it to get this space back.' },
+  old_downloads:  { group: 'pick', name: 'Old downloads',  color: '#5C7CFA', icon: 'download',    what: 'Files in Downloads that haven’t changed in 90 days. Tick the ones you don’t need.' },
+  large_files:    { group: 'pick', name: 'Large files',    color: '#F06595', icon: 'file-box',    what: 'Files over 1 GB in your folders. Tick only what you’re sure about.' },
+  old_installers: { group: 'pick', name: 'Old installers', color: '#DA77F2', icon: 'package',     what: 'Setup files (.exe, .msi) in Downloads. The apps stay installed.' },
 };
-const ORDER = Object.keys(CATS);
+const ORDER = ['user_temp', 'browser_cache', 'crash_dumps', 'old_downloads', 'old_installers', 'duplicates', 'large_files', 'empty_folders', 'recycle_bin', 'windows_temp', 'update_cache'];
+const LEFT = ['user_temp', 'browser_cache', 'crash_dumps', 'duplicates', 'empty_folders', 'windows_temp', 'update_cache'];
 // The Recycle Bin comes first, so anything moved there later in this run can still be restored.
 const PICK_ORDER = ['recycle_bin', 'old_downloads', 'large_files', 'old_installers'];
 const METHOD = {
@@ -33,30 +35,31 @@ const METHOD = {
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  body: document.body, steps: $('steps'), admin: $('admin'), chips: $('chips'), tip: $('tip'), badge: $('badge'),
+  body: document.body, steps: $('steps'), admin: $('admin'), tools: $('tools'), orbs: $('orbs'), tip: $('tip'), badge: $('badge'), fx: $('fx'),
   head: $('headline'), kicker: $('kicker'), big: $('big'), sub: $('sub'), go: $('go'), alt: $('alt'),
   wrap: $('cardwrap'), card: $('card'), cIcon: $('c-icon'), cName: $('c-name'), cSize: $('c-size'), cStep: $('c-step'),
-  cWhat: $('c-what'), cMethod: $('c-method'), cBar: $('c-bar'), cList: $('c-list'), cSkip: $('c-skip'), cGo: $('c-go'),
+  cWhat: $('c-what'), cMethod: $('c-method'), cBody: $('c-body'), cNote: $('c-note'), cSkip: $('c-skip'), cGo: $('c-go'),
 };
 
 const fmt = (b) => {
   if (b >= 1e9) return (b / 1e9).toFixed(b >= 1e11 ? 0 : 1) + ' GB';
   if (b >= 1e6) return (b / 1e6).toFixed(0) + ' MB';
   if (b >= 1e3) return (b / 1e3).toFixed(0) + ' KB';
-  return b + ' B';
+  return Math.round(b) + ' B';
 };
 const base = (p) => p.split(/[\\/]/).pop();
 const dir = (p) => p.slice(0, Math.max(0, p.length - base(p).length - 1));
-const ago = (s) => { if (!s) return ''; const d = (Date.now() / 1000 - s) / 86400; return d < 60 ? `${Math.round(d)} days ago` : d < 730 ? `${Math.round(d / 30)} months ago` : `${Math.round(d / 365)} years ago`; };
+const day = (s) => (s ? new Date(s * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '–');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 const S = {
   phase: 'idle', info: null, cats: [], cleaned: new Set(),
   safeOn: new Set(),          // safe categories ticked
-  ticks: new Map(),           // pick category -> Set(paths) ticked on its card
+  ticks: new Map(),           // pick category -> Set(paths) ticked on its card (always starts empty)
   queue: [], qi: 0,           // pick cards
   totals: { cleaned: 0, recycled: 0, skipped: 0 },
-  scanning: '',
+  scanning: '', sort: { key: 'size', dir: -1 },
 };
 const stage = createStage($('stage'));
 const cat = (id) => S.cats.find((c) => c.id === id);
@@ -68,79 +71,138 @@ const lockedBytes = () => safeCats().filter(locked).reduce((a, c) => a + c.size,
 const foundBytes = () => S.cats.filter((c) => !S.cleaned.has(c.id) && !locked(c)).reduce((a, c) => a + c.size, 0);
 function tickedBytes(c) { const t = S.ticks.get(c.id); return t ? c.items.filter((i) => t.has(i.path)).reduce((a, i) => a + i.size, 0) : 0; }
 
-// ---------- chips: orbit while scanning, then settle into the plan ----------
-const chips = new Map();
-let spin = 0, spinSpeed = 0, hover = null;
-function addChip(c) {
-  if (chips.has(c.id) || !CATS[c.id]) return;
-  const m = CATS[c.id];
-  const b = document.createElement('div');
-  b.className = 'chip'; b.dataset.id = c.id;
-  b.innerHTML = icon(m.icon, 26, 1.6) + '<span class="gb"></span>';
-  b.addEventListener('mouseenter', () => { hover = c.id; showTip(b, m.name); });
-  b.addEventListener('mouseleave', () => { hover = null; hideTip(); });
-  b.addEventListener('click', () => chipClick(c.id));
-  el.chips.appendChild(b);
-  const i = ORDER.indexOf(c.id), a = (i / ORDER.length) * Math.PI * 2 + spin;
-  chips.set(c.id, { el: b, pos: [Math.cos(a) * 7, 1.5, Math.sin(a) * 7], fly: -1 });
-}
-function clearChips() { for (const ch of chips.values()) ch.el.remove(); chips.clear(); }
-function slot(id) {
-  const g = CATS[id].group, i = ORDER.indexOf(id);
-  if (S.phase === 'idle' || S.phase === 'scanning' || S.phase === 'found') {
-    const a = spin + (i / ORDER.length) * Math.PI * 2;
-    return [Math.cos(a) * 3.3, 1.5 + Math.sin(a * 3 + i * 0.7) * 0.35, Math.sin(a) * 3.0];
+// ---------- the category icons: fixed beside the jar, sized by what they hold ----------
+const orbs = new Map();
+function buildOrbs() {
+  el.orbs.innerHTML = ''; orbs.clear();
+  const ids = Object.keys(CATS).filter((id) => !(S.info?.packaged && (id === 'windows_temp' || id === 'update_cache')));
+  for (const id of ids) {
+    const m = CATS[id];
+    const o = document.createElement('div');
+    o.className = 'orb wait'; o.dataset.id = id; o.style.setProperty('--c', m.color);
+    o.innerHTML = `<div class="ball"><i class="glow"></i>${icon(m.icon, 24, 1.7)}<span class="tick">${icon('check', 12, 3.4)}</span><span class="lockb">${icon('shield', 11, 2.4)}</span></div><div class="lbl"><b>${m.name}</b><span class="v">–</span></div>`;
+    o.addEventListener('mouseenter', () => showTip(o, m.what));
+    o.addEventListener('mouseleave', hideTip);
+    o.addEventListener('click', () => orbClick(id));
+    el.orbs.appendChild(o);
+    orbs.set(id, { el: o, d: 40, dTo: 40, x: 0, y: 0, shrink: 0 });
   }
-  const list = (g === 'safe' ? safeCats().map((c) => c.id) : PICK_ORDER.filter((p) => has(cat(p)) && !S.cleaned.has(p)));
-  const k = Math.max(0, list.indexOf(id)), n = Math.max(1, list.length);
-  if (S.phase === 'picks' && id === S.queue[S.qi]) return [2.7, 2.1, 0.8];
-  if (g === 'safe') { // a half ring on the floor in front of the drive
-    const a = Math.PI * (0.16 + 0.68 * (n === 1 ? 0.5 : k / (n - 1)));
-    return [-Math.cos(a) * 4.6, 0.35, Math.sin(a) * 2.1];
-  }
-  const a = Math.PI * (1.2 + 0.6 * (n === 1 ? 0.5 : k / (n - 1))); // picks wait behind, up high
-  return [-Math.cos(a) * 3.0, 2.9, Math.sin(a) * 2.2];
 }
-stage.onFrame = (dt) => {
-  const want = S.phase === 'scanning' ? 0.9 : 0;
-  spinSpeed += (want - spinSpeed) * Math.min(1, dt * (want ? 2 : 2.6));
-  if (!hover) spin += dt * spinSpeed;
-  const top = stage.topY();
-  for (const [id, ch] of chips) {
-    const t = slot(id);
-    const k = 1 - Math.exp(-dt * (S.phase === 'scanning' ? 9 : 4.5));
-    for (let j = 0; j < 3; j++) ch.pos[j] += (t[j] - ch.pos[j]) * k;
-    let [x, y, z] = ch.pos, s = 1, fade = 1;
-    if (ch.fly >= 0) {
-      ch.fly += dt; const f = Math.min(1, ch.fly / 0.9), e = f * f * (3 - 2 * f);
-      x *= 1 - e; z *= 1 - e; y += (top + 0.1 - y) * e; s = 1 - 0.95 * e; fade = 1 - f;
-      if (f >= 1) { ch.el.remove(); chips.delete(id); continue; }
+function orbSize(id) {
+  const c = cat(id);
+  if (!c || !has(c)) return 40;
+  if (S.cleaned.has(id)) return 38;
+  const max = Math.max(1, ...S.cats.map((x) => x.size));
+  if (!c.size) return 52; // empty folders: a count, no bytes
+  return 48 + 44 * Math.sqrt(c.size / max);
+}
+function paintOrbs() {
+  for (const [id, o] of orbs) {
+    const c = cat(id), m = CATS[id], e = o.el;
+    const scanned = !!c, full = has(c), done = S.cleaned.has(id);
+    e.classList.toggle('wait', !scanned);
+    e.classList.toggle('empty', scanned && !full);
+    e.classList.toggle('done', done);
+    e.classList.toggle('busy', S.phase === 'scanning' && !scanned && ORDER.find((x) => !cat(x) && orbs.has(x)) === id);
+    e.classList.toggle('lock', !!c && locked(c) && full);
+    const on = (S.phase === 'safe' && m.group === 'safe' && S.safeOn.has(id) && full && !locked(c) && !done)
+      || (S.phase === 'picks' && m.group === 'pick' && c && (c.method === 'empty_bin' ? id === S.queue[S.qi] : tickedBytes(c) > 0));
+    e.classList.toggle('on', !!on);
+    const focus = S.phase === 'picks' && id === S.queue[S.qi];
+    e.classList.toggle('focus', focus);
+    const dim = (S.phase === 'safe' && m.group === 'pick') || (S.phase === 'picks' && !focus) || (S.tool && S.phase !== 'cleaning');
+    e.classList.toggle('dim', !!dim);
+    if (!o.cleaning) {
+      o.dTo = orbSize(id);
+      e.querySelector('.v').textContent = !scanned ? '–' : done ? 'Cleaned' : !full ? 'Nothing' : c.size ? fmt(c.size) : `${c.count} folders`;
     }
-    const p = stage.project(x, y, z);
-    const depth = Math.min(1, Math.max(0, (z + 3) / 6));
-    const behind = z < 0 ? Math.max(0, Math.min(1, (1.75 - Math.abs(x)) / 0.5)) * (y < 3.3 ? 1 : 0) : 0;
-    const dim = S.phase === 'safe' && CATS[id].group === 'pick' ? 0.45 : S.phase === 'picks' && id !== S.queue[S.qi] && CATS[id].group === 'pick' ? 0.5 : 1;
-    ch.el.style.transform = `translate(${p.x}px, ${p.y}px) scale(${(0.72 + 0.38 * depth) * s})`;
-    ch.el.style.zIndex = String(Math.round(depth * 100));
-    ch.el.style.opacity = String((0.5 + 0.5 * depth) * (1 - 0.9 * behind) * dim * fade);
-  }
-};
-function paintChips() {
-  for (const [id, ch] of chips) {
-    const c = cat(id); if (!c) continue;
-    ch.el.querySelector('.gb').textContent = c.size ? fmt(c.size) : (c.count ? String(c.count) : '0');
-    ch.el.classList.toggle('lock', locked(c));
-    const g = CATS[id].group;
-    ch.el.classList.toggle('on', (S.phase === 'safe' && g === 'safe' && S.safeOn.has(id) && !locked(c)) || (S.phase === 'picks' && g === 'pick' && tickedBytes(c) > 0));
-    ch.el.classList.toggle('focus', S.phase === 'picks' && id === S.queue[S.qi] && !tickedBytes(c));
   }
 }
-function chipClick(id) {
+function orbClick(id) {
   const g = CATS[id].group;
-  if (S.phase === 'safe' && g === 'safe') { openReview(); }
+  if (S.tool) return;
+  if (S.phase === 'safe' && g === 'safe') openReview();
   else if (S.phase === 'picks' && g === 'pick' && S.queue.includes(id)) { S.qi = S.queue.indexOf(id); showCard(); }
 }
-function showTip(b, text) { const r = b.getBoundingClientRect(); el.tip.textContent = text; el.tip.style.left = r.left + r.width / 2 + 'px'; el.tip.style.top = r.top + 'px'; el.tip.classList.add('show'); }
+function layoutOrbs(t) {
+  const j = stage.jar(); if (!j || !isFinite(j.cx)) return;
+  const carded = el.body.classList.contains('carded');
+  const left = LEFT.filter((id) => orbs.has(id)), right = PICK_ORDER.filter((id) => orbs.has(id));
+  const y0 = Math.max(92, j.top - 6), y1 = Math.min(innerHeight - 170, j.bottom + 120);
+  const place = (list, side, cols) => {
+    const n = list.length, step = (y1 - y0) / n;
+    list.forEach((id, k) => {
+      const col = cols === 2 ? k % 2 : 0;
+      const x = j.cx + side * (j.r + 70 + col * 104);
+      const y = y0 + step * (k + 0.5);
+      const o = orbs.get(id);
+      o.x = x; o.y = y + Math.sin(t * 1.4 + k * 1.7 + (side > 0 ? 2 : 0)) * 3.5;
+    });
+  };
+  place(left, -1, left.length > 4 ? 2 : 1);
+  place(right, 1, carded ? 1 : 2);
+}
+let lastT = 0;
+stage.onFrame = (dt) => {
+  const t = (lastT += dt);
+  layoutOrbs(t);
+  const k = el.body.classList.contains('carded') ? 0.74 : 1; // smaller while a card is open
+  for (const [, o] of orbs) {
+    let target = o.dTo * k;
+    if (o.cleaning) target = (o.from + (o.to * k - o.from) * o.shrink);
+    o.d += (target - o.d) * Math.min(1, dt * (o.cleaning ? 14 : 6));
+    o.el.style.transform = `translate(${o.x}px, ${o.y}px)`;
+    o.el.style.setProperty('--d', o.d.toFixed(1) + 'px');
+  }
+  fxFrame(dt);
+  if (S.phase === 'cleaning' && cleanAnim) tickClean();
+};
+
+// ---------- cleaning: icons shrink and their contents stream into the jar ----------
+const fx = el.fx.getContext('2d');
+let parts = [];
+function fxResize() { const r = window.devicePixelRatio || 1; el.fx.width = innerWidth * r; el.fx.height = innerHeight * r; fx.setTransform(r, 0, 0, r, 0, 0); }
+addEventListener('resize', fxResize); fxResize();
+function fxFrame(dt) {
+  if (S.phase === 'cleaning' && cleanAnim) {
+    const j = stage.jar();
+    for (const id of cleanAnim.ids) {
+      const o = orbs.get(id); if (!o || o.shrink >= 1) continue;
+      const n = Math.floor(dt * 160 + Math.random());
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * Math.PI * 2, rr = Math.random() * o.d * 0.35;
+        parts.push({ x0: o.x + Math.cos(a) * rr, y0: o.y + Math.sin(a) * rr, x1: j.cx + (Math.random() - 0.5) * j.r * 1.2, y1: j.fillY - 4, c: CATS[id].color, t: 0, life: 0.7 + Math.random() * 0.4, s: 2 + Math.random() * 2.6, lift: 60 + Math.random() * 90 });
+      }
+    }
+  }
+  fx.clearRect(0, 0, innerWidth, innerHeight);
+  if (!parts.length) return;
+  fx.globalCompositeOperation = 'lighter';
+  parts = parts.filter((p) => (p.t += dt) < p.life);
+  for (const p of parts) {
+    const f = p.t / p.life, e = f * f * (3 - 2 * f);
+    const x = p.x0 + (p.x1 - p.x0) * e, y = p.y0 + (p.y1 - p.y0) * e - Math.sin(Math.PI * e) * p.lift;
+    fx.globalAlpha = Math.min(1, (1 - f) * 2.2);
+    fx.fillStyle = p.c; fx.beginPath(); fx.arc(x, y, p.s * (1 - 0.5 * f), 0, Math.PI * 2); fx.fill();
+  }
+  fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
+}
+let cleanAnim = null;
+const MIN_CLEAN_MS = 3200;
+function tickClean() {
+  const a = cleanAnim, p = Math.min(a.real, (performance.now() - a.start) / MIN_CLEAN_MS);
+  a.p = p;
+  for (const id of a.ids) {
+    const o = orbs.get(id); if (!o) continue;
+    o.shrink = p;
+    const c = cat(id);
+    o.el.querySelector('.v').textContent = c && c.size ? fmt(c.size - a.sizes[id] * p) : '';
+  }
+  el.big.textContent = fmt(Math.max(0, a.total * (1 - p)));
+  el.sub.textContent = `${Math.round(p * 100)}%`;
+}
+
+function showTip(b, text) { const r = b.querySelector('.ball').getBoundingClientRect(); el.tip.textContent = text; el.tip.style.left = r.left + r.width / 2 + 'px'; el.tip.style.top = r.top + 'px'; el.tip.classList.add('show'); }
 function hideTip() { el.tip.classList.remove('show'); }
 
 // ---------- one function draws each phase ----------
@@ -172,7 +234,7 @@ function render() {
     el.go.textContent = b ? `Clean ${fmt(b)}` : 'Next'; el.go.classList.add('mint');
     el.alt.hidden = !b; el.alt.textContent = 'Review';
   } else if (S.phase === 'cleaning') {
-    head('Cleaning', el.big.textContent, '', 'hot');
+    el.kicker.textContent = 'Cleaning'; el.head.className = 'headline hot';
   } else if (S.phase === 'freed') {
     head('Cleaned', '+' + fmt(S.totals.cleaned), S.queue.length ? 'Next: a few things only you can decide' : '', 'ok');
     el.go.hidden = true;
@@ -186,10 +248,13 @@ function render() {
     head('All done', '+' + fmt(S.totals.cleaned), notes.join(' · ') || 'space back', 'ok');
     el.go.textContent = 'Scan again';
   }
-  renderAdmin(); paintChips(); levels();
+  renderTools(); paintOrbs(); levels();
 }
-function renderAdmin() {
-  el.admin.hidden = !!S.info?.packaged;
+function renderTools() {
+  const pk = !!S.info?.packaged, busy = S.phase === 'scanning' || S.phase === 'cleaning';
+  const tb = (k, ic, label) => { const b = el.tools.querySelector(`[data-tool=${k}]`); b.innerHTML = icon(ic, 15, 2) + label; b.classList.toggle('now', S.tool === k); b.disabled = busy; };
+  tb('apps', 'layout-grid', 'Apps'); tb('startup', 'rocket', 'Startup'); tb('virus', 'shield-check', 'Virus check');
+  el.admin.hidden = pk;
   const a = S.info?.is_admin;
   el.admin.classList.toggle('on', !!a);
   el.admin.innerHTML = icon(a ? 'shield-check' : 'shield', 15, 2) + (a ? 'Admin' : 'Run as admin');
@@ -207,21 +272,22 @@ function levels() {
 
 // ---------- scan ----------
 async function scan() {
-  closeCard(); clearChips(); el.badge.classList.remove('show');
+  closeCard(); el.badge.classList.remove('show');
   Object.assign(S, { inPicks: false, cats: [], cleaned: new Set(), safeOn: new Set(), ticks: new Map(), queue: [], qi: 0, totals: { cleaned: 0, recycled: 0, skipped: 0 }, scanning: '' });
+  buildOrbs();
   setPhase('scanning'); stage.setScanning(true);
   const un = await api.listen('scan-progress', (e) => {
     const c = e.payload; if (!cat(c.id)) S.cats.push(c);
-    addChip(c); const i = ORDER.indexOf(c.id); S.scanning = CATS[ORDER[i + 1]]?.name || 'Finishing'; render();
+    const o = orbs.get(c.id); if (o && has(c)) { o.el.classList.remove('pop'); void o.el.offsetWidth; o.el.classList.add('pop'); }
+    const next = ORDER.find((x) => !cat(x) && orbs.has(x)); S.scanning = next ? CATS[next].name : 'Finishing'; render();
   });
   try {
     S.cats = await api.invoke('scan');
-    S.cats.forEach(addChip);
     S.info = await api.invoke('system_info');
   } catch (err) { S.scanning = 'Scan failed: ' + err; }
   un && un();
   stage.setScanning(false);
-  // The scan is over: the orbit stops, a ring sweeps the floor and a check pops up.
+  // The scan is over: the colour stops, a ring sweeps the floor and a check pops up.
   for (const c of safeCats()) if (!locked(c)) S.safeOn.add(c.id);
   S.queue = PICK_ORDER.filter((p) => has(cat(p)));
   setPhase('found');
@@ -237,24 +303,34 @@ function toSafe() {
 }
 
 // ---------- clean ----------
-async function clean(picks, flyIds) {
-  for (const id of flyIds) { const ch = chips.get(id); if (ch) ch.fly = 0; }
-  setPhase('cleaning');
-  const un = await api.listen('clean-progress', (e) => { const [d, t] = e.payload; el.sub.textContent = t ? `${Math.round(100 * d / t)}%` : ''; });
+async function clean(picks, ids, bytes) {
+  hideTip();
+  cleanAnim = { ids, start: performance.now(), real: 0, p: 0, total: bytes, sizes: {} };
+  for (const id of ids) { const o = orbs.get(id), c = cat(id); cleanAnim.sizes[id] = bytes === undefined ? 0 : (picks.find((p) => p.category === id)?.bytes ?? c?.size ?? 0); if (o) {
+      const left = Math.max(0, (c?.size || 0) - cleanAnim.sizes[id]), max = Math.max(1, ...S.cats.map((x) => x.size));
+      o.cleaning = true; o.from = o.d; o.shrink = 0; o.to = left > 0 ? 48 + 44 * Math.sqrt(left / max) : 38;
+    } }
+  setPhase('cleaning'); el.big.textContent = fmt(bytes);
+  const un = await api.listen('clean-progress', (e) => { const [d, t] = e.payload; if (t) cleanAnim.real = Math.min(0.97, d / t); });
   let rep = { freed: 0, recycled: 0, skipped: 0 };
-  try { rep = await api.invoke('clean', { picks }); } catch (err) { el.sub.textContent = 'Clean failed: ' + err; await wait(1500); }
+  try { rep = await api.invoke('clean', { picks: picks.map(({ category, paths }) => ({ category, paths })) }); } catch (err) { el.sub.textContent = 'Clean failed: ' + err; await wait(1500); }
   un && un();
+  cleanAnim.real = 1;
+  while (cleanAnim.p < 1) await wait(50);
   S.totals.cleaned += rep.freed + rep.recycled; S.totals.recycled += rep.recycled; S.totals.skipped += rep.skipped;
-  flyIds.forEach((id) => S.cleaned.add(id));
+  for (const id of ids) { const o = orbs.get(id); if (o) o.cleaning = false; }
+  cleanAnim = null;
   S.info = await api.invoke('system_info');
   stage.burst();
+  return rep;
 }
 async function cleanSafe() {
   const ids = safeCats().filter((c) => S.safeOn.has(c.id) && !locked(c)).map((c) => c.id);
   if (!ids.length) return toPicks();
-  const picks = ids.map((id) => { const c = cat(id); return { category: id, paths: c.review ? c.items.map((i) => i.path) : [] }; });
+  const picks = ids.map((id) => { const c = cat(id); return { category: id, paths: c.review ? c.items.map((i) => i.path) : [], bytes: c.size }; });
   closeCard();
-  await clean(picks, ids);
+  await clean(picks, ids, safeBytes());
+  ids.forEach((id) => S.cleaned.add(id));
   setPhase('freed'); el.head.classList.remove('pop'); void el.head.offsetWidth; el.head.classList.add('pop');
   await wait(2200);
   toPicks();
@@ -265,71 +341,131 @@ function toPicks() {
   S.qi = 0; S.inPicks = true; setPhase('picks'); showCard();
 }
 
-// ---------- cards ----------
+// ---------- the card on the right ----------
 let cardMode = 'pick';
-function openCard() { el.wrap.setAttribute('aria-hidden', 'false'); el.body.classList.add('carded'); stage.shiftX(2.6); }
-function closeCard() { el.card.classList.remove('in'); el.wrap.setAttribute('aria-hidden', 'true'); el.body.classList.remove('carded'); stage.shiftX(0); }
+function placeStage() {
+  const j = stage.jar(), W = innerWidth;
+  if (!el.body.classList.contains('carded')) { stage.zoom(1); stage.shiftPx(0, j.ppu); el.body.style.setProperty('--dx', '0px'); return; }
+  const cw = el.wrap.getBoundingClientRect().width;
+  // Step the camera back a little so the jar and its icons fit beside the card.
+  const z = W - cw < 760 ? 1.3 : 1.12;
+  stage.zoom(z);
+  const r = j.r * (j.zoom || 1) / z, ppu = j.ppu * (j.zoom || 1) / z;
+  const want = Math.max(Math.min(W / 2, (W - cw - 24) / 2), r + 70 + 104 + 60);
+  const dx = want - W / 2;
+  stage.shiftPx(dx, ppu); el.body.style.setProperty('--dx', dx + 'px');
+}
+addEventListener('resize', placeStage);
+function openCard() { el.wrap.setAttribute('aria-hidden', 'false'); el.body.classList.add('carded'); placeStage(); }
+function closeCard() {
+  el.card.classList.remove('in'); el.wrap.setAttribute('aria-hidden', 'true'); el.body.classList.remove('carded'); placeStage();
+  if (S.tool) {
+    S.tool = null; if (stripResolve) endStrip(false);
+    render();
+    if (S.phase === 'picks') showCard(); // back to the card you were on
+  }
+}
 async function flip(fill) {
   if (el.card.classList.contains('in')) { el.card.classList.remove('in'); el.card.classList.add('out'); await wait(320); }
   el.card.classList.remove('out'); el.card.style.transition = 'none'; el.card.classList.remove('in'); void el.card.offsetWidth; el.card.style.transition = '';
+  el.card.className = 'card'; el.cMethod.innerHTML = ''; el.cNote.textContent = ''; el.cStep.textContent = ''; el.cBody.innerHTML = '';
+  el.cSkip.hidden = false; el.cGo.hidden = false; el.cGo.disabled = false; el.cGo.className = 'primary';
   fill(); openCard(); requestAnimationFrame(() => el.card.classList.add('in'));
 }
+function cardHead(ic, color, name, size) {
+  el.cIcon.innerHTML = icon(ic, 22, 1.7); el.cIcon.style.setProperty('--c', color || '#FFB25B');
+  el.cName.textContent = name; el.cSize.textContent = size;
+}
 function method(c) { const [mi, mt] = METHOD[c.method]; el.cMethod.innerHTML = icon(mi, 15, 2) + `<span>${mt}</span>`; }
+
+// A sortable list, like File Explorer's details view.
+function table(cols, rows, opts) {
+  // cols: [{key, label, cls, val(row) -> sortable, cell(row) -> html}], rows: data, opts: {checks:Set|null, id(row), sort, onTick, onSort, extra(row)->html}
+  const wrap = document.createElement('div'); wrap.className = 'tbl';
+  const { sort } = opts;
+  const sorted = [...rows].sort((a, b) => {
+    const c = cols.find((x) => x.key === sort.key) || cols[0];
+    const va = c.val(a), vb = c.val(b);
+    return (typeof va === 'string' ? va.localeCompare(vb, undefined, { sensitivity: 'base' }) : va - vb) * sort.dir;
+  });
+  const grid = (opts.checks ? '26px ' : '') + cols.map((c) => c.w).join(' ');
+  const hd = document.createElement('div'); hd.className = 'tr th'; hd.style.gridTemplateColumns = grid;
+  if (opts.checks) {
+    const all = rows.length && rows.every((r) => opts.checks.has(opts.id(r))), some = rows.some((r) => opts.checks.has(opts.id(r)));
+    hd.innerHTML = `<span class="ck ${all ? 'on' : some ? 'part' : ''}" data-all title="${all ? 'Untick all' : 'Tick all'}">${icon('check', 13, 3)}</span>`;
+  }
+  for (const c of cols) {
+    const s = document.createElement('button'); s.type = 'button'; s.className = 'sort ' + (c.cls || '');
+    s.innerHTML = esc(c.label) + (sort.key === c.key ? icon(sort.dir < 0 ? 'chevron-down' : 'chevron-up', 13, 2.2) : '');
+    s.onclick = () => opts.onSort(c.key);
+    hd.appendChild(s);
+  }
+  wrap.appendChild(hd);
+  const body = document.createElement('div'); body.className = 'tb';
+  for (const r of sorted.slice(0, 1500)) {
+    const tr = document.createElement('div'); tr.className = 'tr'; tr.style.gridTemplateColumns = grid;
+    const id = opts.id(r);
+    tr.innerHTML = (opts.checks ? `<span class="ck ${opts.checks.has(id) ? 'on' : ''}">${icon('check', 13, 3)}</span>` : '') + cols.map((c) => `<span class="td ${c.cls || ''}">${c.cell(r)}</span>`).join('');
+    if (opts.checks) tr.onclick = (e) => { if (e.target.closest('button')) return; opts.onTick(id); };
+    opts.bind && opts.bind(tr, r);
+    body.appendChild(tr);
+  }
+  if (!rows.length) body.innerHTML = `<div class="emptyrow">${esc(opts.empty || 'Nothing here.')}</div>`;
+  wrap.appendChild(body);
+  const allBtn = hd.querySelector('[data-all]');
+  if (allBtn) allBtn.onclick = () => opts.onAll(!rows.every((r) => opts.checks.has(opts.id(r))));
+  return wrap;
+}
 
 function showCard() {
   cardMode = 'pick';
   const id = S.queue[S.qi], c = cat(id), m = CATS[id];
   flip(() => {
-    el.cIcon.innerHTML = icon(m.icon, 22, 1.7); el.cName.textContent = m.name;
-    el.cSize.textContent = c.method === 'empty_bin' ? `${fmt(c.size)} · ${c.count.toLocaleString()} items` : `${fmt(c.size)} · ${c.count.toLocaleString()} files`;
+    cardHead(m.icon, m.color, m.name, c.method === 'empty_bin' ? `${fmt(c.size)} · ${c.count.toLocaleString()} items` : `${fmt(c.size)} · ${c.count.toLocaleString()} files`);
     el.cStep.textContent = `${S.qi + 1} of ${S.queue.length}`;
     el.cWhat.textContent = m.what; method(c);
-    el.cBar.innerHTML = ''; el.cList.innerHTML = '';
     el.cSkip.textContent = S.qi + 1 < S.queue.length ? 'Skip' : 'Skip and finish';
-    el.card.classList.toggle('compact', c.method === 'empty_bin');
     if (c.method === 'empty_bin') {
-      el.cList.hidden = true;
+      el.card.classList.add('compact');
       const just = S.totals.recycled;
       el.cWhat.textContent = m.what + (just ? ` It also removes the ${fmt(just)} of extra copies just moved there.` : '') + ' This can’t be undone.';
       updateCardGo();
       // The bin may have changed since the scan, so show what it holds now.
       api.invoke('bin_size').then(([size, count]) => {
         c.size = size; c.count = count;
-        el.cSize.textContent = `${fmt(size)} · ${count.toLocaleString()} items`; updateCardGo(); levels(); paintChips();
+        el.cSize.textContent = `${fmt(size)} · ${count.toLocaleString()} items`; updateCardGo(); levels(); paintOrbs();
       }).catch(() => {});
       return;
     }
-    el.cList.hidden = false;
-    const t = S.ticks.get(id) || new Set(); S.ticks.set(id, t);
-    el.cBar.innerHTML = `<button class="ghost" type="button" data-a="all">Tick all</button><button class="ghost" type="button" data-a="none">Untick all</button>`;
-    el.cBar.querySelector('[data-a=all]').onclick = () => { c.items.forEach((i) => t.add(i.path)); syncTicks(); };
-    el.cBar.querySelector('[data-a=none]').onclick = () => { t.clear(); syncTicks(); };
-    const frag = document.createDocumentFragment();
-    for (const it of c.items) {
-      const li = document.createElement('li'); li.dataset.path = it.path;
-      li.innerHTML = `<span class="ck">${icon('check', 13, 3)}</span><span class="nm"><b></b><small></small></span><span class="sz"></span><button class="open" type="button" title="Show in File Explorer">${icon('folder-open', 16, 1.8)}</button>`;
-      li.querySelector('b').textContent = base(it.path);
-      li.querySelector('small').textContent = `${dir(it.path)}${it.modified ? ' · ' + ago(it.modified) : ''}`;
-      li.querySelector('.sz').textContent = fmt(it.size);
-      li.querySelector('.open').onclick = (e) => { e.stopPropagation(); api.invoke('show_in_explorer', { path: it.path }); };
-      li.onclick = () => { t.has(it.path) ? t.delete(it.path) : t.add(it.path); syncTicks(); };
-      frag.appendChild(li);
-    }
-    el.cList.appendChild(frag);
-    if (c.truncated) el.cList.insertAdjacentHTML('beforeend', `<li class="more">Showing the ${c.items.length.toLocaleString()} biggest.</li>`);
-    syncTicks();
+    el.card.classList.add('wide');
+    if (!S.ticks.has(id)) S.ticks.set(id, new Set()); // nothing is ticked for you on these cards
+    drawFiles();
   });
 }
-function syncTicks() {
-  if (cardMode !== 'pick') return;
-  const id = S.queue[S.qi], t = S.ticks.get(id);
-  if (t) el.cList.querySelectorAll('li[data-path]').forEach((li) => li.querySelector('.ck').classList.toggle('on', t.has(li.dataset.path)));
-  updateCardGo(); paintChips(); levels();
+function drawFiles() {
+  const id = S.queue[S.qi], c = cat(id), t = S.ticks.get(id);
+  const cols = [
+    { key: 'name', label: 'Name', w: 'minmax(0,1fr)', val: (r) => base(r.path), cell: (r) => `<span class="nm"><b title="${esc(r.path)}">${esc(base(r.path))}</b><small>${esc(dir(r.path))}</small></span><button class="open" type="button" title="Show in File Explorer">${icon('folder-open', 15, 1.8)}</button>` },
+    { key: 'size', label: 'Size', w: '78px', cls: 'num', val: (r) => r.size, cell: (r) => fmt(r.size) },
+    { key: 'modified', label: 'Modified', w: '98px', cls: 'num', val: (r) => r.modified || 0, cell: (r) => day(r.modified) },
+    { key: 'created', label: 'Created', w: '98px', cls: 'num', val: (r) => r.created || 0, cell: (r) => day(r.created) },
+  ];
+  el.cBody.innerHTML = '';
+  el.cBody.appendChild(table(cols, c.items, {
+    checks: t, id: (r) => r.path, sort: S.sort,
+    onTick: (p) => { t.has(p) ? t.delete(p) : t.add(p); drawFiles(); },
+    onAll: (on) => { if (on) c.items.forEach((i) => t.add(i.path)); else t.clear(); drawFiles(); },
+    onSort: (k) => { S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (k === 'name' ? 1 : -1) }; drawFiles(); },
+    bind: (tr, r) => { tr.querySelector('.open').onclick = (e) => { e.stopPropagation(); api.invoke('show_in_explorer', { path: r.path }); }; },
+  }));
+  if (c.truncated) el.cBody.insertAdjacentHTML('beforeend', `<div class="emptyrow">Showing the ${c.items.length.toLocaleString()} biggest of ${c.count.toLocaleString()}.</div>`);
+  updateCardGo(); paintOrbs(); levels();
 }
 function updateCardGo() {
   const c = cat(S.queue[S.qi]);
   if (c.method === 'empty_bin') { el.cGo.textContent = `Empty it · ${fmt(c.size)}`; el.cGo.disabled = false; return; }
   const n = S.ticks.get(c.id)?.size || 0;
+  el.cNote.textContent = n ? '' : 'Nothing is ticked';
   el.cGo.textContent = n ? `Clean ${n} · ${fmt(tickedBytes(c))}` : 'Tick what can go';
   el.cGo.disabled = n === 0;
 }
@@ -337,58 +473,216 @@ async function nextCard() {
   if (S.qi >= S.queue.length) { closeCard(); setPhase('done'); stage.flash(); return; }
   setPhase('picks'); showCard();
 }
-el.cSkip.onclick = () => {
-  if (cardMode === 'review') { closeCard(); render(); return; }
-  S.qi++; nextCard();
-};
-el.cGo.onclick = async () => {
-  if (cardMode === 'review') { closeCard(); render(); return; }
-  const c = cat(S.queue[S.qi]);
-  const paths = c.method === 'empty_bin' ? [] : [...(S.ticks.get(c.id) || [])];
-  closeCard();
-  const before = S.totals.recycled;
-  await clean([{ category: c.id, paths }], c.method === 'empty_bin' || paths.length === c.items.length ? [c.id] : []);
-  if (c.method === 'empty_bin') { S.totals.cleaned -= before; S.totals.recycled = 0; } // already counted when they were moved
-  if (c.method !== 'empty_bin' && paths.length < c.items.length) { // keep the unticked ones for next time
-    c.items = c.items.filter((i) => !paths.includes(i.path)); c.size = c.items.reduce((a, i) => a + i.size, 0); c.count = c.items.length;
-    S.cleaned.add(c.id); const ch = chips.get(c.id); if (ch) ch.fly = 0;
-  }
-  await wait(700);
-  S.qi++; nextCard();
-};
 
 // Review of the safe group: every pre-ticked category, one tick each.
 function openReview() {
   cardMode = 'review';
   flip(() => {
-    el.card.classList.remove('compact');
-    el.cIcon.innerHTML = icon('sparkles', 22, 1.7); el.cName.textContent = 'Safe to clean'; el.cStep.textContent = '';
-    el.cSize.textContent = fmt(safeBytes()); el.cWhat.textContent = 'All ticked for you. Untick anything you want to keep.';
-    el.cMethod.innerHTML = icon('rotate-ccw', 15, 2) + '<span>Duplicate copies and empty folders go to the Recycle Bin. Temp files and caches are deleted for good.</span>';
-    el.cBar.innerHTML = ''; el.cList.hidden = false; el.cList.innerHTML = '';
+    cardHead('sparkles', '#7EE3B9', 'Safe to clean', fmt(safeBytes()));
+    el.cWhat.textContent = 'All ticked for you. Untick anything you want to keep.';
+    el.cMethod.innerHTML = icon('rotate-ccw', 15, 2) + '<span>Duplicates and empty folders go to the Recycle Bin. Temp files and caches are deleted for good.</span>';
+    const list = document.createElement('div'); list.className = 'tbl';
+    const body = document.createElement('div'); body.className = 'tb';
     for (const c of safeCats()) {
-      const li = document.createElement('li'); li.className = 'row2';
-      const lk = locked(c);
-      li.innerHTML = `<span class="ck ${S.safeOn.has(c.id) && !lk ? 'on' : ''}">${icon('check', 13, 3)}</span><span class="nm"><b></b><small></small></span><span class="sz"></span>`;
-      li.querySelector('b').textContent = CATS[c.id].name;
-      li.querySelector('small').textContent = lk ? 'Needs admin' : c.id === 'duplicates' ? `${c.count} extra copies · one of each kept` : CATS[c.id].what;
-      li.querySelector('.sz').textContent = c.size ? fmt(c.size) : `${c.count} folders`;
-      li.onclick = () => { if (lk) return relaunch(); S.safeOn.has(c.id) ? S.safeOn.delete(c.id) : S.safeOn.add(c.id); li.querySelector('.ck').classList.toggle('on'); el.cSize.textContent = fmt(safeBytes()); render(); };
-      el.cList.appendChild(li);
+      const lk = locked(c), m = CATS[c.id];
+      const tr = document.createElement('div'); tr.className = 'tr'; tr.style.gridTemplateColumns = '26px 12px minmax(0,1fr) 90px';
+      tr.innerHTML = `<span class="ck ${S.safeOn.has(c.id) && !lk ? 'on' : ''}">${icon('check', 13, 3)}</span><i class="dot" style="--c:${m.color}"></i><span class="nm"><b>${esc(m.name)}</b><small>${esc(lk ? 'Needs admin' : c.id === 'duplicates' ? `${c.count} extra copies · one of each kept` : m.what)}</small></span><span class="td num">${c.size ? fmt(c.size) : `${c.count} folders`}</span>`;
+      tr.onclick = () => { if (lk) return relaunch(); S.safeOn.has(c.id) ? S.safeOn.delete(c.id) : S.safeOn.add(c.id); tr.querySelector('.ck').classList.toggle('on'); el.cSize.textContent = fmt(safeBytes()); render(); };
+      body.appendChild(tr);
     }
-    el.cSkip.textContent = 'Close'; el.cGo.textContent = 'Done'; el.cGo.disabled = false;
+    list.appendChild(body); el.cBody.appendChild(list);
+    el.cSkip.textContent = 'Close'; el.cGo.textContent = 'Done';
   });
 }
 
+// ---------- tools: Apps, Startup, Virus check ----------
+const TOOL = { apps: openApps, startup: openStartup, virus: openVirus };
+el.tools.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => {
+  const k = b.dataset.tool;
+  if (S.tool === k) { closeCard(); return; }
+  clearTimeout(autoNext); el.badge.classList.remove('show');
+  S.tool = k; cardMode = k; render(); TOOL[k]();
+});
+
+const A = { list: null, sel: new Set(), filter: 'all', sort: { key: 'size', dir: -1 }, queue: [], busy: false, results: new Map() };
+async function openApps() {
+  await flip(() => {
+    el.card.classList.add('wide');
+    cardHead('layout-grid', '#5C7CFA', 'Apps', 'Looking…');
+    el.cWhat.textContent = S.info?.packaged
+      ? 'Apps on this PC, biggest first. To remove one, open Installed apps in Windows Settings.'
+      : 'Remove apps you don’t use. Each one is removed by its own uninstaller, and you confirm each one.';
+    el.cSkip.textContent = 'Close';
+    el.cBody.innerHTML = '<div class="emptyrow">Reading the list of installed apps…</div>';
+    el.cGo.disabled = true; el.cGo.textContent = 'Uninstall';
+  });
+  A.list = await api.invoke('list_apps').catch(() => []);
+  A.sel = new Set([...A.sel].filter((id) => A.list.some((a) => a.id === id)));
+  if (S.tool === 'apps') drawApps();
+}
+function drawApps() {
+  const pk = !!S.info?.packaged;
+  const all = A.list || [], rows = A.filter === 'flag' ? all.filter((a) => a.often_unneeded) : all;
+  const nFlag = all.filter((a) => a.often_unneeded).length;
+  el.cSize.textContent = `${all.length} apps · ${fmt(all.reduce((s, a) => s + a.size, 0))}`;
+  el.cMethod.innerHTML = `<div class="seg"><button type="button" data-f="all" class="${A.filter === 'all' ? 'on' : ''}">All apps</button><button type="button" data-f="flag" class="${A.filter === 'flag' ? 'on' : ''}">Often unneeded · ${nFlag}</button></div>`;
+  el.cMethod.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { A.filter = b.dataset.f; drawApps(); });
+  const cols = [
+    { key: 'name', label: 'Name', w: 'minmax(0,1fr)', val: (a) => a.name, cell: (a) => `<span class="nm"><b>${esc(a.name)}${a.often_unneeded ? ' <em class="flag">Often unneeded</em>' : ''}${A.results.has(a.id) ? ` <em class="res">${esc(A.results.get(a.id))}</em>` : ''}</b><small>${esc([a.publisher, a.kind === 'store' ? 'Store app' : '', a.version].filter(Boolean).join(' · '))}</small></span>` },
+    { key: 'size', label: 'Size', w: '78px', cls: 'num', val: (a) => a.size, cell: (a) => (a.size ? fmt(a.size) : '–') },
+    { key: 'installed', label: 'Installed', w: '98px', cls: 'num', val: (a) => a.installed || 0, cell: (a) => day(a.installed) },
+  ];
+  el.cBody.innerHTML = '';
+  el.cBody.appendChild(table(cols, rows, {
+    checks: pk ? null : A.sel, id: (a) => a.id, sort: A.sort, empty: 'No apps to show.',
+    onTick: (id) => { if (A.busy) return; A.sel.has(id) ? A.sel.delete(id) : A.sel.add(id); drawApps(); },
+    onAll: (on) => { if (A.busy) return; rows.forEach((a) => (on ? A.sel.add(a.id) : A.sel.delete(a.id))); drawApps(); },
+    onSort: (k) => { A.sort = { key: k, dir: A.sort.key === k ? -A.sort.dir : (k === 'name' ? 1 : -1) }; drawApps(); },
+  }));
+  if (pk) { el.cGo.disabled = false; el.cGo.textContent = 'Open Installed apps'; return; }
+  if (!A.busy) {
+    const n = A.sel.size;
+    el.cNote.textContent = n ? '' : 'Tick the apps you want to remove';
+    el.cGo.disabled = n === 0; el.cGo.textContent = n ? `Uninstall ${n}` : 'Uninstall';
+  }
+}
+async function uninstallQueue() {
+  A.busy = true; A.queue = (A.list || []).filter((a) => A.sel.has(a.id));
+  for (const a of A.queue) {
+    if (S.tool !== 'apps') break;
+    // One at a time, and the person confirms each one here first.
+    const ok = await confirmStrip(`Uninstall ${a.name}?`, a.kind === 'store' ? 'Windows removes it, the same way Settings does.' : 'Its own uninstaller opens next, and it may ask you to confirm too.', 'Uninstall', 'Skip');
+    if (S.tool !== 'apps') break;
+    if (!ok) { A.sel.delete(a.id); continue; }
+    el.cNote.textContent = `Waiting for ${a.name} to finish uninstalling…`; el.cGo.disabled = true; el.cSkip.disabled = true;
+    try {
+      const r = await api.invoke('uninstall_app', { id: a.id });
+      A.results.set(a.id, r.removed ? 'Removed' : 'Still installed');
+    } catch (e) { A.results.set(a.id, 'Didn’t start'); }
+    el.cSkip.disabled = false; A.sel.delete(a.id); drawApps();
+  }
+  A.busy = false; el.cNote.textContent = '';
+  A.list = await api.invoke('list_apps').catch(() => A.list);
+  for (const id of [...A.results.keys()]) if (A.results.get(id) === 'Removed' && !A.list.some((a) => a.id === id)) A.results.delete(id);
+  if (S.tool === 'apps') drawApps();
+}
+let stripResolve = null;
+function confirmStrip(title, sub, yes, no) {
+  return new Promise((res) => {
+    stripResolve = res;
+    el.cNote.innerHTML = `<b>${esc(title)}</b> ${esc(sub)}`;
+    el.cSkip.textContent = no; el.cGo.textContent = yes; el.cGo.disabled = false; el.cGo.classList.add('danger');
+  });
+}
+function endStrip(v) { const r = stripResolve; stripResolve = null; el.cGo.classList.remove('danger'); el.cSkip.textContent = 'Close'; el.cNote.textContent = ''; r && r(v); }
+
+const SU = { list: null, sort: { key: 'name', dir: 1 }, err: '' };
+async function openStartup() {
+  await flip(() => {
+    el.card.classList.add('wide');
+    cardHead('rocket', '#FF922B', 'Startup apps', 'Looking…');
+    el.cWhat.textContent = S.info?.packaged
+      ? 'Apps that start when you sign in. To switch one off, open Startup apps in Windows Settings.'
+      : 'Switch off what you don’t need the moment you sign in. The app stays installed, and you can switch it back on any time.';
+    el.cSkip.textContent = 'Close';
+    el.cGo.hidden = !S.info?.packaged; el.cGo.textContent = 'Open Startup apps';
+  });
+  SU.list = await api.invoke('startup_list').catch(() => []);
+  if (S.tool === 'startup') drawStartup();
+}
+function drawStartup() {
+  const pk = !!S.info?.packaged, list = SU.list || [];
+  el.cSize.textContent = `${list.length} start with Windows · ${list.filter((a) => a.enabled).length} on`;
+  el.cMethod.innerHTML = SU.err ? `${icon('triangle-alert', 15, 2)}<span>${esc(SU.err)}</span>` : '';
+  const cols = [
+    { key: 'name', label: 'Name', w: 'minmax(0,1fr)', val: (a) => a.name, cell: (a) => `<span class="nm"><b>${esc(a.name)}</b><small title="${esc(a.command)}">${esc(a.command)}</small></span>` },
+    { key: 'scope', label: 'For', w: '82px', val: (a) => a.scope, cell: (a) => (a.scope === 'you' ? 'You' : 'Everyone') },
+    { key: 'enabled', label: 'Starts', w: '92px', val: (a) => (a.enabled ? 1 : 0), cell: (a) => `<button class="sw ${a.enabled ? 'on' : ''}" type="button" ${pk || a.needs_admin ? 'disabled' : ''} title="${a.needs_admin ? 'Needs admin: press Run as admin first' : a.enabled ? 'Switch off' : 'Switch on'}"><i></i></button>${a.needs_admin ? icon('shield', 13, 2.2) : ''}` },
+  ];
+  el.cBody.innerHTML = '';
+  el.cBody.appendChild(table(cols, list, {
+    checks: null, id: (a) => a.id, sort: SU.sort, empty: 'Nothing starts with Windows.',
+    onSort: (k) => { SU.sort = { key: k, dir: SU.sort.key === k ? -SU.sort.dir : 1 }; drawStartup(); },
+    bind: (tr, a) => {
+      const sw = tr.querySelector('.sw');
+      sw.onclick = async () => {
+        try { await api.invoke('startup_set', { id: a.id, on: !a.enabled }); a.enabled = !a.enabled; SU.err = ''; }
+        catch (e) { SU.err = String(e); }
+        drawStartup();
+      };
+    },
+  }));
+}
+
+const V = { state: 'ready', res: null, t0: 0 };
+function openVirus() {
+  flip(() => {
+    cardHead('shield-check', '#20C997', 'Virus check', 'Microsoft Defender quick scan');
+    el.cWhat.textContent = 'Spare Room asks Microsoft Defender, which is built into Windows, to run a quick scan. It takes a few minutes. Spare Room has no virus scanner of its own.';
+    el.cSkip.textContent = 'Close';
+    drawVirus();
+  });
+}
+function drawVirus() {
+  el.cGo.classList.remove('danger');
+  if (V.state === 'ready') {
+    el.cBody.innerHTML = `<div class="vbox"><div class="radar idle">${icon('shield-check', 40, 1.6)}</div><p>Ready when you are.</p></div>`;
+    el.cGo.hidden = false; el.cGo.disabled = false; el.cGo.textContent = 'Run quick scan';
+  } else if (V.state === 'running') {
+    el.cBody.innerHTML = `<div class="vbox"><div class="radar"><i></i>${icon('shield', 40, 1.6)}</div><p>Defender is scanning<span id="vt"></span></p></div>`;
+    el.cGo.disabled = true; el.cGo.textContent = 'Scanning…';
+  } else {
+    const r = V.res || { outcome: 'unavailable', detail: '' };
+    const look = { clean: ['circle-check', 'ok', 'No threats found', 'Defender finished its quick scan and found nothing.'],
+      threats: ['triangle-alert', 'bad', 'Defender found something', 'Open Windows Security to see what it found and remove it.'],
+      unavailable: ['shield-alert', 'warn', 'Defender couldn’t run the scan', 'Another antivirus may be in charge of this PC, or Defender is switched off. Windows Security shows which.'] }[r.outcome];
+    el.cBody.innerHTML = `<div class="vbox ${look[1]}"><div class="radar done">${icon(look[0], 40, 1.8)}</div><h3>${look[2]}</h3><p>${look[3]}</p>${r.detail ? `<pre>${esc(r.detail)}</pre>` : ''}</div>`;
+    el.cGo.disabled = false; el.cGo.textContent = r.outcome === 'clean' ? 'Scan again' : 'Open Windows Security';
+  }
+}
+async function runVirus() {
+  V.state = 'running'; V.t0 = performance.now(); drawVirus();
+  const tick = setInterval(() => { const s = Math.round((performance.now() - V.t0) / 1000), e = document.getElementById('vt'); if (e) e.textContent = ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }, 500);
+  V.res = await api.invoke('defender_scan').catch((e) => ({ outcome: 'unavailable', detail: String(e) }));
+  clearInterval(tick); V.state = 'result';
+  if (S.tool === 'virus') drawVirus();
+}
+
 // ---------- buttons ----------
+el.cSkip.onclick = () => {
+  if (stripResolve) return endStrip(false);
+  if (cardMode !== 'pick') { closeCard(); render(); return; }
+  S.qi++; nextCard();
+};
+el.cGo.onclick = async () => {
+  if (stripResolve) return endStrip(true);
+  if (cardMode === 'review') { closeCard(); render(); return; }
+  if (cardMode === 'apps') { if (S.info?.packaged) api.invoke('open_windows_page', { uri: 'ms-settings:appsfeatures' }); else uninstallQueue(); return; }
+  if (cardMode === 'startup') { api.invoke('open_windows_page', { uri: 'ms-settings:startupapps' }); return; }
+  if (cardMode === 'virus') { if (V.state === 'result' && V.res?.outcome !== 'clean') api.invoke('open_windows_page', { uri: 'windowsdefender:' }); else runVirus(); return; }
+  const c = cat(S.queue[S.qi]);
+  const paths = c.method === 'empty_bin' ? [] : [...(S.ticks.get(c.id) || [])];
+  const bytes = c.method === 'empty_bin' ? c.size : tickedBytes(c);
+  closeCard();
+  const before = S.totals.recycled;
+  await clean([{ category: c.id, paths, bytes }], [c.id], bytes);
+  if (c.method === 'empty_bin') { S.totals.cleaned -= before; S.totals.recycled = 0; S.cleaned.add(c.id); } // already counted when they were moved
+  else if (paths.length === c.items.length) S.cleaned.add(c.id);
+  else { // keep the unticked ones for next time
+    c.items = c.items.filter((i) => !paths.includes(i.path)); c.size = c.items.reduce((a, i) => a + i.size, 0); c.count = c.items.length;
+  }
+  await wait(600);
+  S.qi++; nextCard();
+};
 async function relaunch() { const ok = await api.invoke('relaunch_admin'); if (!ok) el.sub.textContent = 'Admin restart was cancelled'; }
 el.admin.onclick = () => { if (!S.info?.is_admin) relaunch(); };
 el.alt.onclick = () => { if (S.phase === 'safe') openReview(); };
 el.go.onclick = () => {
+  if (S.tool) closeCard();
   if (S.phase === 'idle' || S.phase === 'done') scan();
   else if (S.phase === 'found') toSafe();
   else if (S.phase === 'safe') (safeBytes() ? cleanSafe() : toPicks());
 };
-window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cardMode === 'review') { closeCard(); render(); } });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cardMode !== 'pick') { closeCard(); render(); } });
 
-(async () => { S.info = await api.invoke('system_info'); render(); })();
+(async () => { S.info = await api.invoke('system_info'); buildOrbs(); render(); })();

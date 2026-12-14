@@ -26,6 +26,8 @@ pub struct Item {
     pub path: String,
     pub size: u64,
     pub modified: i64,
+    /// When the file was made on this PC (0 if Windows doesn't say).
+    pub created: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
@@ -244,6 +246,7 @@ fn add(
             path: p.to_string_lossy().to_string(),
             size: *s,
             modified: fs::symlink_metadata(p).map(|m| secs(mtime(&m))).unwrap_or(0),
+            created: fs::symlink_metadata(p).ok().and_then(|m| m.created().ok()).map(secs).unwrap_or(0),
             note: notes.get(p).cloned(),
         })
         .collect::<Vec<_>>();

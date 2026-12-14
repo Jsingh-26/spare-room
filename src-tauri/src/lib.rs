@@ -1,5 +1,8 @@
+mod apps;
 mod clean;
+mod defender;
 mod scan;
+mod startup;
 mod sys;
 
 use std::collections::HashMap;
@@ -22,6 +25,55 @@ struct Info {
 #[tauri::command]
 fn system_info() -> Info {
     Info { drive: sys::drive_info(), is_admin: sys::is_admin(), packaged: sys::is_packaged(), version: env!("CARGO_PKG_VERSION") }
+}
+
+/// Installed apps, desktop and Store.
+#[tauri::command]
+async fn list_apps() -> Result<Vec<apps::App>, String> {
+    tauri::async_runtime::spawn_blocking(apps::list).await.map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+struct Uninstalled {
+    removed: bool,
+}
+
+/// Runs one app's own uninstaller (or Windows' package removal for Store apps) and waits.
+/// The screen asks the person first, one app at a time; the uninstaller then asks again.
+#[tauri::command]
+async fn uninstall_app(id: String) -> Result<Uninstalled, String> {
+    if sys::is_packaged() {
+        return Err("packaged".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        apps::uninstall(&id)?;
+        Ok(Uninstalled { removed: !apps::still_installed(&id) })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn startup_list() -> Vec<startup::StartupApp> {
+    startup::list()
+}
+
+#[tauri::command]
+fn startup_set(id: String, on: bool) -> Result<(), String> {
+    if sys::is_packaged() {
+        return Err("packaged".into());
+    }
+    startup::set(&id, on)
+}
+
+#[tauri::command]
+async fn defender_scan() -> Result<defender::ScanResult, String> {
+    tauri::async_runtime::spawn_blocking(defender::quick_scan).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_windows_page(uri: String) -> bool {
+    sys::open_windows_page(&uri)
 }
 
 /// What the Recycle Bin holds right now: (bytes, items).
@@ -81,7 +133,7 @@ fn show_in_explorer(path: String) {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![bin_size, system_info, scan, clean, relaunch_admin, show_in_explorer])
+        .invoke_handler(tauri::generate_handler![bin_size, list_apps, uninstall_app, startup_list, startup_set, defender_scan, open_windows_page, system_info, scan, clean, relaunch_admin, show_in_explorer])
         .run(tauri::generate_context!())
         .expect("error while running Spare Room");
 }

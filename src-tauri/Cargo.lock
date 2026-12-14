@@ -2587,7 +2587,7 @@ dependencies = [
 
 [[package]]
 name = "spare-room"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "blake3",
  "dirs 6.0.0",
@@ -2596,7 +2596,9 @@ dependencies = [
  "tauri",
  "tauri-build",
  "walkdir",
+ "windows",
  "windows-sys 0.59.0",
+ "winreg",
 ]
 
 [[package]]

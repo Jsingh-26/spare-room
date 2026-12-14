@@ -18,3 +18,7 @@ Four steps, shown as a small step bar at the top: Scan, Safe clean, Your picks, 
 3. **Safe to clean.** The safe circles settle on a front arc, all ticked. One big mint button cleans them; Review opens a card to untick any.
 4. **Your picks.** One card at a time flips in from the right: Recycle Bin first, then old downloads, large files, old installers. Nothing on these cards is ticked. Skip or clean, and the next card turns in.
 5. **Done.** The total freed, what waits in the Recycle Bin, and Scan again.
+
+## Icons beside the jar (1.2.0)
+
+The circling icons are gone. Each category has a fixed place and its own colour: the safe ones on the left of the jar, the ones you decide on the right. Grey means nothing found (or not scanned yet); a coloured icon grows with how much it holds. While cleaning, each icon shrinks and streams coloured particles into the jar, with a countdown of what's left, for at least three seconds so the change is visible. The header has three tools: Apps, Startup and Virus check, each a card with an Explorer-style sortable list.

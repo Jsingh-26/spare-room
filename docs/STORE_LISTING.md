@@ -1,6 +1,6 @@
 # Microsoft Store submission kit
 
-Everything Partner Center asks for, ready to paste. The package is `Releases/SpareRoom-1.1.0-x64.msix`, built on Windows by `scripts/pack-msix.ps1 -Version 1.1.0` (unsigned; the Store signs it). Same account and publisher as Wordwright: **Unbound Kite**.
+Everything Partner Center asks for, ready to paste. The package is `Releases/SpareRoom-1.2.0-x64.msix`, built on Windows by `scripts/pack-msix.ps1 -Version 1.2.0` (unsigned; the Store signs it). Same account and publisher as Wordwright: **Unbound Kite**.
 
 ## Before the first upload (once)
 
@@ -38,7 +38,7 @@ Category **Utility, productivity, communication, or other**. Answers: no violenc
 
 ## Packages
 
-Upload `Releases/SpareRoom-1.1.0-x64.msix`. Every new upload needs a higher version than any package uploaded before. Device family: **Desktop** only.
+Upload `Releases/SpareRoom-1.2.0-x64.msix`. Every new upload needs a higher version than any package uploaded before. Device family: **Desktop** only.
 
 `runFullTrust` is a restricted capability. If Partner Center asks why it is needed, paste:
 
@@ -75,6 +75,9 @@ Upload `Releases/SpareRoom-1.1.0-x64.msix`. Every new upload needs a higher vers
 - Finds old downloads, large files and old installers
 - 3D view of your drive and what you can free
 - No network access, no account, no telemetry
+- See your apps by size and spot the often-unneeded ones
+- See what starts with Windows
+- One-click Microsoft Defender quick scan
 - No registry cleaning, nothing risky
 
 **Search terms** (up to 7): disk cleanup · cleaner · free up space · duplicate finder · storage · temp files · junk files
