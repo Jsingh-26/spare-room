@@ -143,7 +143,7 @@ export function createStage(canvas) {
         const life = Math.min(1, Math.max(0, (st.burstT - ph * 1.2) / 1.4));
         // A low fountain that falls back into the drive, so it never reaches the header.
         const r = Math.sqrt(r0) * (RAD - 0.1) * (1 + life * 0.5);
-        const y = top + life * (1.1 + spd * 0.7) - life * life * 1.3;
+        const y = Math.min(H + 0.25, top + life * (0.7 + spd * 0.4) - life * life * 0.8);
         pa[i * 3] = Math.cos(th) * r; pa[i * 3 + 1] = life > 0 && life < 1 ? y : -10; pa[i * 3 + 2] = Math.sin(th) * r;
       }
       pts.material.opacity = 0.9 * Math.max(0, 1 - Math.max(0, st.burstT - 1.6) / 0.8);
