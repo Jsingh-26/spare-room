@@ -3,7 +3,8 @@
 A small Windows app that finds space you can get back on your C: drive and cleans only what you tick.
 
 - **Works offline.** No internet, no account, no Claude, no telemetry. See "How it stays offline" below.
-- **Nothing is removed until you tick it and confirm.** Nothing is ticked when a scan finishes.
+- **A guided flow in three steps.** Scan, then one button cleans what is safe (temp files, caches, crash reports, extra copies of files, empty folders), then you decide on the rest one card at a time.
+- **Safe items are pre-ticked; your own files never are.** Old downloads, large files, old installers and the Recycle Bin each wait for your tick.
 - **Your own files go to the Recycle Bin**, so you can restore them. Only temp files and caches, which rebuild themselves, are deleted for good.
 
 ## Install
@@ -21,12 +22,12 @@ Needs Windows 10 or 11 with the Microsoft Edge WebView2 Runtime, which Windows 1
 | Temp files | Your `%TEMP%` files older than a day | Deleted for good | No |
 | Browser cache | Chrome, Edge, Brave, Vivaldi and Firefox caches (not logins, history or bookmarks) | Deleted for good | No |
 | Crash reports | Your crash dumps and Windows error reports | Deleted for good | No |
+| Duplicates | Exact copies (by content hash) in Downloads, Documents, Desktop, Pictures, Videos, Music. One copy always stays: the one outside Downloads and Desktop first, then the oldest | Recycle Bin, pre-ticked | No |
+| Empty folders | Empty folders in Downloads, Documents, Desktop | Recycle Bin, pre-ticked | No |
+| Recycle Bin | Empties it. Asked first among your picks, so files you clean after it stay restorable; the card says if it also holds extra copies moved there a moment ago | Deleted for good, your choice | No |
 | Old downloads | Files in Downloads unchanged for 90 days | Recycle Bin, you tick each file | No |
-| Installers | .exe/.msi setup files in Downloads older than 14 days | Recycle Bin, you tick each file | No |
-| Duplicates | Exact copies (by content hash) in Downloads, Documents, Desktop, Pictures, Videos, Music; the oldest copy is kept | Recycle Bin, you tick each file | No |
 | Large files | Files over 1 GB in your user folder (outside AppData) | Recycle Bin, you tick each file | No |
-| Empty folders | Empty folders in Downloads, Documents, Desktop | Recycle Bin | No |
-| Recycle Bin | Empties it (done before anything else, so files cleaned in the same run stay restorable) | Deleted for good | No |
+| Installers | .exe/.msi setup files in Downloads older than 14 days | Recycle Bin, you tick each file | No |
 | Windows temp | `C:\Windows\Temp` files older than a day | Deleted for good | **Yes** |
 | Update downloads | `C:\Windows\SoftwareDistribution\Download` | Deleted for good | **Yes** |
 
@@ -46,6 +47,14 @@ Files that are in use (for example, a cache while the browser is open) are skipp
 - The built `spare-room.exe` imports no networking DLL (no `ws2_32`, `wininet`, `winhttp`, `urlmon`); `build-from-linux.sh` checks that too.
 
 WebView2 itself is part of Windows and is updated by Windows Update, separately from this app.
+
+## Microsoft Store build
+
+The Store package (`packaging/`, built by `scripts/pack-msix.ps1` on Windows) is the same app. Packaged apps can't ask for admin rights, so the Store build leaves out the two admin circles (Windows temp and Update downloads). Everything else is identical.
+
+## Privacy
+
+Spare Room collects no data. It has no network code, sends nothing anywhere, has no account, analytics, ads or telemetry, and keeps no log of your files. The scan results live only in the app's memory while it is open and are gone when you close it. Files you choose to clean go to the Recycle Bin or, for temp files and caches, are deleted on your PC. Nothing leaves your PC.
 
 ## Build it yourself
 

@@ -22,16 +22,30 @@ const CATS = [
 ];
 export function mockApi() {
   const handlers = {};
-  let free = 61.4 * GB;
+  const store = new URLSearchParams(location.search).has('store'); // preview the Store build
+  const cats = store ? CATS.filter((c) => !c.needs_admin) : CATS;
+  let free = 61.4 * GB, bin = [1.2 * GB, 1204];
   return {
     listen: async (ev, cb) => { handlers[ev] = cb; return () => delete handlers[ev]; },
     invoke: async (cmd, args) => {
-      if (cmd === 'system_info') return { drive: { letter: 'C:', total: 476 * GB, free }, is_admin: false, version: 'preview' };
+      if (cmd === 'bin_size') return bin;
+      if (cmd === 'system_info') return { drive: { letter: 'C:', total: 476 * GB, free }, is_admin: false, packaged: store, version: 'preview' };
       if (cmd === 'scan') {
-        for (const c of CATS) { await new Promise((r) => setTimeout(r, window.__fast ? 0 : 260)); handlers['scan-progress']?.({ payload: c }); }
-        return CATS;
+        for (const c of cats) { await new Promise((r) => setTimeout(r, window.__fast ? 0 : 260)); handlers['scan-progress']?.({ payload: c }); }
+        return cats;
       }
-      if (cmd === 'clean') { await new Promise((r) => setTimeout(r, window.__fast ? 0 : 900)); free += 21.8 * GB; return { freed: 8.9 * GB, recycled: 12.9 * GB, deleted: 7.7 * GB, emptied: 1.2 * GB, skipped: 3, needs_admin_skipped: false }; }
+      if (cmd === 'clean') {
+        await new Promise((r) => setTimeout(r, window.__fast ? 0 : 1100));
+        let freed = 0, recycled = 0;
+        for (const p of args.picks) {
+          const c = cats.find((x) => x.id === p.category); if (!c) continue;
+          if (c.method === 'empty_bin') { freed += bin[0]; bin = [0, 0]; }
+          else if (c.review) { const r = c.items.filter((i) => p.paths.includes(i.path)); recycled += r.reduce((a, i) => a + i.size, 0); bin = [bin[0] + r.reduce((a, i) => a + i.size, 0), bin[1] + r.length]; }
+          else freed += c.size;
+        }
+        free += freed;
+        return { freed, recycled, deleted: freed, emptied: 0, skipped: 0, needs_admin_skipped: false };
+      }
       return false;
     },
   };

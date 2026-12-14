@@ -3,24 +3,31 @@ mod scan;
 mod sys;
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State};
 
 #[derive(Default)]
 struct AppState {
-    found: Mutex<HashMap<&'static str, scan::Found>>,
+    found: Arc<Mutex<HashMap<&'static str, scan::Found>>>,
 }
 
 #[derive(serde::Serialize)]
 struct Info {
     drive: sys::DriveInfo,
     is_admin: bool,
+    packaged: bool,
     version: &'static str,
 }
 
 #[tauri::command]
 fn system_info() -> Info {
-    Info { drive: sys::drive_info(), is_admin: sys::is_admin(), version: env!("CARGO_PKG_VERSION") }
+    Info { drive: sys::drive_info(), is_admin: sys::is_admin(), packaged: sys::is_packaged(), version: env!("CARGO_PKG_VERSION") }
+}
+
+/// What the Recycle Bin holds right now: (bytes, items).
+#[tauri::command]
+fn bin_size() -> (u64, u64) {
+    sys::recycle_bin_size()
 }
 
 #[tauri::command]
@@ -43,13 +50,11 @@ async fn clean(app: tauri::AppHandle, picks: Vec<clean::Pick>) -> Result<clean::
     let app2 = app.clone();
     let found = {
         let state: State<AppState> = app.state();
-        let mut guard = state.found.lock().unwrap();
-        let taken = std::mem::take(&mut *guard);
-        drop(guard);
-        taken
+        state.found.clone()
     };
     let admin = sys::is_admin();
     let report = tauri::async_runtime::spawn_blocking(move || {
+        let found = found.lock().unwrap();
         clean::run(&found, &picks, admin, |done, total| {
             let _ = app2.emit("clean-progress", (done, total));
         })
@@ -76,7 +81,7 @@ fn show_in_explorer(path: String) {
 pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![system_info, scan, clean, relaunch_admin, show_in_explorer])
+        .invoke_handler(tauri::generate_handler![bin_size, system_info, scan, clean, relaunch_admin, show_in_explorer])
         .run(tauri::generate_context!())
         .expect("error while running Spare Room");
 }

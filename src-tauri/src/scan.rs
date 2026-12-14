@@ -164,14 +164,20 @@ fn duplicates(roots: &[PathBuf]) -> Vec<(PathBuf, u64, PathBuf)> {
                 if let Some(h) = hash_file(&p, None) { by_full.entry(h).or_default().push((p, t)); }
             }
             for (_, mut same) in by_full.into_iter().filter(|(_, g)| g.len() > 1) {
-                // Keep the oldest copy as the original; offer the rest.
-                same.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
+                // Which copy stays: one in Documents, Pictures, Videos or Music first, then
+                // Desktop, then Downloads; among equals, the oldest. The others are offered.
+                same.sort_by(|a, b| keep_rank(&a.0).cmp(&keep_rank(&b.0)).then(a.1.cmp(&b.1)).then(a.0.cmp(&b.0)));
                 let original = same[0].0.clone();
                 for (p, _) in same.into_iter().skip(1) { out.push((p, size, original.clone())); }
             }
         }
     }
     out
+}
+
+fn keep_rank(p: &Path) -> u8 {
+    let under = |d: Option<PathBuf>| d.map(|d| p.starts_with(d)).unwrap_or(false);
+    if under(dirs::download_dir()) { 2 } else if under(dirs::desktop_dir()) { 1 } else { 0 }
 }
 
 fn hash_file(p: &Path, limit: Option<u64>) -> Option<[u8; 32]> {
@@ -307,6 +313,11 @@ pub fn scan_all(mut progress: impl FnMut(&Category)) -> (Vec<Category>, HashMap<
     progress(&c);
     cats.push(c);
     found.insert("recycle_bin", Found { method: Method::EmptyBin, needs_admin: false, review: false, files: vec![], roots: vec![] });
+
+    // 10-11 need admin, which the Store (packaged) build doesn't offer.
+    if sys::is_packaged() {
+        return (cats, found);
+    }
 
     // 10. Windows temp (admin)
     let roots = vec![win.join("Temp")];

@@ -58,6 +58,22 @@ pub fn drive_info() -> DriveInfo {
     DriveInfo { letter: "C:".into(), total: 476 * 1_000_000_000, free: 61 * 1_000_000_000 }
 }
 
+/// True when running from the Microsoft Store (MSIX) package. The Store build
+/// leaves out the two admin-only cleanups, because a packaged app can't
+/// restart itself elevated without an extra restricted capability.
+#[cfg(windows)]
+pub fn is_packaged() -> bool {
+    use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+    const APPMODEL_ERROR_NO_PACKAGE: u32 = 15700;
+    let mut len: u32 = 0;
+    let r = unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+    r != APPMODEL_ERROR_NO_PACKAGE
+}
+#[cfg(not(windows))]
+pub fn is_packaged() -> bool {
+    false
+}
+
 #[cfg(windows)]
 pub fn is_admin() -> bool {
     unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 }

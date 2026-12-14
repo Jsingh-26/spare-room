@@ -8,3 +8,13 @@ Motion: rim light finds the drive on launch; scan ring sweeps while scanning; ci
 Signature move: the drive's amber band is the junk; it drains as you clean.
 Voice: "found · tap a circle to choose" · banned: "optimize", "boost", "speed up your PC"
 Always: nothing ticked by default; say where files go (Recycle Bin or deleted for good) · Never: network calls, registry cleaning, scare text
+
+## Guided flow (1.1.0)
+
+Four steps, shown as a small step bar at the top: Scan, Safe clean, Your picks, Done.
+
+1. **Scan.** Coloured light drifts behind the stage and the circles orbit the drive while it looks.
+2. **Scan complete.** The orbit stops, the colour fades out, a mint ring sweeps the floor and a large check sits on the drive. The number turns mint. It moves on by itself after about three seconds, or on Next.
+3. **Safe to clean.** The safe circles settle on a front arc, all ticked. One big mint button cleans them; Review opens a card to untick any.
+4. **Your picks.** One card at a time flips in from the right: Recycle Bin first, then old downloads, large files, old installers. Nothing on these cards is ticked. Skip or clean, and the next card turns in.
+5. **Done.** The total freed, what waits in the Recycle Bin, and Scan again.

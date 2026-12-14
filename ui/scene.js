@@ -7,13 +7,13 @@ import { Reflector } from './vendor/Reflector.js';
 const damp = (a, b, k, dt) => b + (a - b) * Math.exp(-k * dt);
 
 export function createStage(canvas) {
-  const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  const R = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  R.setClearColor(0x000000, 0);
   R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   R.toneMapping = THREE.ACESFilmicToneMapping;
   R.outputColorSpace = THREE.SRGBColorSpace;
 
   const S = new THREE.Scene();
-  S.background = new THREE.Color('#040506');
   const pm = new THREE.PMREMGenerator(R);
   S.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
   S.environmentIntensity = 0.05;
@@ -55,6 +55,10 @@ export function createStage(canvas) {
   scan.rotation.x = Math.PI / 2; G.add(scan);
   const scanGlow = new THREE.PointLight('#ffd7a8', 0, 4); G.add(scanGlow);
 
+  // A ring that sweeps out across the floor when the scan completes.
+  const flashRing = new THREE.Mesh(new THREE.RingGeometry(0.98, 1, 128), new THREE.MeshBasicMaterial({ color: '#7EE3B9', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+  flashRing.rotation.x = -Math.PI / 2; flashRing.position.y = 0.01; S.add(flashRing);
+
   // particles for the clean burst
   const PN = 900, pg = new THREE.BufferGeometry(), pos = new Float32Array(PN * 3), seed = [];
   for (let i = 0; i < PN; i++) seed.push([Math.random() * Math.PI * 2, Math.random(), Math.random(), Math.random()]);
@@ -64,7 +68,7 @@ export function createStage(canvas) {
 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const st = {
-    t: 0, lit: 0, scanning: false, scanT: 0, burstT: -1,
+    t: 0, lit: 0, scanning: false, scanT: 0, burstT: -1, flashT: -1, shift: 0, shiftTo: 0,
     target: { used: 0.5, found: 0, sel: 0 }, cur: { used: 0, found: 0, sel: 0 },
   };
 
@@ -80,6 +84,8 @@ export function createStage(canvas) {
     setLevels(used, foundF, selF) { st.target = { used, found: foundF, sel: selF }; },
     setScanning(on) { st.scanning = on; },
     burst() { st.burstT = 0; },
+    flash() { st.flashT = 0; },
+    shiftX(x) { st.shiftTo = x; },
     topY() { return BASE + (st.cur.used) * USABLE; },
     project(x, y, z) {
       v.set(x, y, z).project(cam);
@@ -96,7 +102,13 @@ export function createStage(canvas) {
     rim.intensity = 180 * e; key.intensity = 2.2 * e; S.environmentIntensity = 0.05 + 0.85 * e; amb.intensity = 0.15 * e;
 
     const a = reduce ? -0.3 : -0.3 + Math.sin(st.t * 0.08) * 0.35;
-    cam.position.set(Math.sin(a) * 13.4, 2.4, Math.cos(a) * 13.4); cam.lookAt(0, 0.55, 0);
+    st.shift = damp(st.shift, st.shiftTo, 4, dt);
+    cam.position.set(Math.sin(a) * 13.4 + st.shift, 2.4, Math.cos(a) * 13.4); cam.lookAt(st.shift, 0.55, 0);
+    if (st.flashT >= 0) {
+      st.flashT += dt; const f = Math.min(1, st.flashT / 1.4);
+      flashRing.scale.setScalar(1.4 + f * 9); flashRing.material.opacity = 0.9 * (1 - f);
+      if (f >= 1) st.flashT = -1;
+    }
 
     for (const k of ['used', 'found', 'sel']) st.cur[k] = damp(st.cur[k], st.target[k], 3.2, dt);
     const used = Math.max(0.001, st.cur.used), fnd = Math.min(st.cur.found, used), sl = Math.min(st.cur.sel, fnd);
@@ -120,8 +132,9 @@ export function createStage(canvas) {
       for (let i = 0; i < PN; i++) {
         const [th, r0, spd, ph] = seed[i];
         const life = Math.min(1, Math.max(0, (st.burstT - ph * 1.2) / 1.4));
-        const r = Math.sqrt(r0) * (RAD - 0.1) * (1 + life * 1.6);
-        const y = top + life * (1.8 + spd * 1.2) - life * life * 1.2;
+        // A low fountain that falls back into the drive, so it never reaches the header.
+        const r = Math.sqrt(r0) * (RAD - 0.1) * (1 + life * 0.5);
+        const y = top + life * (1.1 + spd * 0.7) - life * life * 1.3;
         pa[i * 3] = Math.cos(th) * r; pa[i * 3 + 1] = life > 0 && life < 1 ? y : -10; pa[i * 3 + 2] = Math.sin(th) * r;
       }
       pts.material.opacity = 0.9 * Math.max(0, 1 - Math.max(0, st.burstT - 1.6) / 0.8);

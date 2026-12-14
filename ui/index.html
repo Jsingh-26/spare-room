@@ -6,44 +6,44 @@
 <title>Spare Room</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-phase="idle">
+<div class="aura" aria-hidden="true"><i></i><i></i><i></i></div>
 <canvas id="stage" aria-hidden="true"></canvas>
 
 <header class="top">
   <div class="brand"><i></i>Spare Room</div>
+  <ol class="steps" id="steps" aria-label="Progress"><li data-s="scan">Scan</li><li data-s="safe">Safe clean</li><li data-s="picks">Your picks</li><li data-s="done">Done</li></ol>
   <button class="admin" id="admin" type="button"></button>
 </header>
 
-<div id="chips" class="chips" role="list" aria-label="What was found"></div>
+<div id="chips" class="chips" aria-hidden="true"></div>
 
-<section class="readout" id="readout" aria-live="polite">
+<section class="headline" id="headline" aria-live="polite">
+  <span class="kicker" id="kicker"></span>
   <b id="big">–</b>
   <small id="sub"></small>
 </section>
 
 <div class="actions">
-  <button class="ghost icon-btn" id="safe" type="button" hidden></button>
+  <button class="ghost" id="alt" type="button" hidden></button>
   <button class="primary" id="go" type="button">Scan</button>
 </div>
 
-<aside class="drawer" id="drawer" aria-hidden="true">
-  <header>
-    <span class="d-icon" id="d-icon"></span>
-    <div><h2 id="d-name"></h2><p id="d-size"></p></div>
-    <button class="ghost icon-btn" id="d-close" type="button" aria-label="Close"></button>
-  </header>
-  <p class="d-what" id="d-what"></p>
-  <div class="d-method" id="d-method"></div>
-  <div class="d-bar" id="d-bar"></div>
-  <ul class="d-list" id="d-list"></ul>
-</aside>
+<div class="badge" id="badge" aria-hidden="true"></div>
 
-<div class="sheet-wrap" id="sheet" aria-hidden="true">
-  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="s-title">
-    <h2 id="s-title"></h2>
-    <ul id="s-rows"></ul>
-    <div class="s-actions"><button class="ghost" id="s-cancel" type="button">Cancel</button><button class="primary" id="s-ok" type="button">Clean</button></div>
-  </div>
+<div class="cardwrap" id="cardwrap" aria-hidden="true">
+  <article class="card" id="card" aria-live="polite">
+    <header>
+      <span class="c-icon" id="c-icon"></span>
+      <div><h2 id="c-name"></h2><p id="c-size"></p></div>
+      <span class="c-step" id="c-step"></span>
+    </header>
+    <p class="c-what" id="c-what"></p>
+    <div class="c-method" id="c-method"></div>
+    <div class="c-bar" id="c-bar"></div>
+    <ul class="c-list" id="c-list"></ul>
+    <footer><button class="ghost" id="c-skip" type="button">Skip</button><button class="primary" id="c-go" type="button"></button></footer>
+  </article>
 </div>
 
 <div class="tip" id="tip" role="tooltip"></div>

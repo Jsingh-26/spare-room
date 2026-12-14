@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Microsoft Store package for Spare Room.
+
+  Publisher and PublisherDisplayName are the Unbound Kite Partner Center
+  account, the same account that publishes Wordwright (taken from
+  Jsingh-26/Wordwright packaging/AppxManifest.xml). Identity Name is filled in
+  when the name "Spare Room" is reserved in Partner Center (Product
+  management > Product identity); "UnboundKite.SpareRoom" is the expected
+  value but must be checked there, because an upload is refused if it differs.
+
+  The Store signs the package, so it is built unsigned.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <Identity
+    Name="UnboundKite.SpareRoom"
+    Publisher="CN=785E0A85-0C77-4BFB-8871-297326220CCD"
+    Version="1.1.0.0"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Spare Room</DisplayName>
+    <PublisherDisplayName>Unbound Kite</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <!-- A full-trust desktop app: it reads and cleans files in the user's folders. -->
+    <Application Id="SpareRoom" Executable="spare-room.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Spare Room"
+        Description="Finds space you can get back on your PC and cleans only what you tick. Works offline."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
