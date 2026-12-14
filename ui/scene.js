@@ -1,0 +1,138 @@
+// The Keynote stage: one glass drive on a dark reflective floor.
+// Everything is drawn locally with three.js (bundled in ./vendor).
+import * as THREE from './vendor/three.module.js';
+import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+import { Reflector } from './vendor/Reflector.js';
+
+const damp = (a, b, k, dt) => b + (a - b) * Math.exp(-k * dt);
+
+export function createStage(canvas) {
+  const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  R.toneMapping = THREE.ACESFilmicToneMapping;
+  R.outputColorSpace = THREE.SRGBColorSpace;
+
+  const S = new THREE.Scene();
+  S.background = new THREE.Color('#040506');
+  const pm = new THREE.PMREMGenerator(R);
+  S.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+  S.environmentIntensity = 0.05;
+
+  const cam = new THREE.PerspectiveCamera(28, 1, 0.1, 100);
+
+  const key = new THREE.DirectionalLight('#fff4e8', 0); key.position.set(4, 6, 5); S.add(key);
+  const rim = new THREE.SpotLight('#9fc4ff', 0, 30, 0.5, 0.6); rim.position.set(-3, 5, -6);
+  rim.target.position.set(0, 1.3, 0); S.add(rim, rim.target);
+  const amb = new THREE.AmbientLight('#ffffff', 0); S.add(amb);
+
+  const refl = new Reflector(new THREE.CircleGeometry(30, 64), { textureWidth: 1024, textureHeight: 640, color: 0x777777 });
+  refl.rotation.x = -Math.PI / 2; S.add(refl);
+  const veil = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshBasicMaterial({ color: '#040506', transparent: true, opacity: 0.8 }));
+  veil.rotation.x = -Math.PI / 2; veil.position.y = 0.002; S.add(veil);
+
+  const H = 3.0, RAD = 1.25, BASE = 0.13, USABLE = H - 0.14;
+  const G = new THREE.Group(); S.add(G);
+  const shell = new THREE.Mesh(
+    new THREE.CylinderGeometry(RAD, RAD, H, 128, 1, true),
+    new THREE.MeshPhysicalMaterial({ color: '#cfd8e6', roughness: 0.04, transparent: true, opacity: 0.16, clearcoat: 1, clearcoatRoughness: 0.02, side: THREE.DoubleSide, envMapIntensity: 2.2 })
+  );
+  shell.position.y = H / 2 + 0.06; G.add(shell);
+  const metal = new THREE.MeshStandardMaterial({ color: '#d9dde3', metalness: 1, roughness: 0.18 });
+  const ringB = new THREE.Mesh(new THREE.TorusGeometry(RAD, 0.045, 24, 160), metal);
+  ringB.rotation.x = Math.PI / 2; ringB.position.y = 0.06; G.add(ringB);
+  const ringT = ringB.clone(); ringT.position.y = H + 0.06; G.add(ringT);
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(RAD + 0.05, RAD + 0.12, 0.06, 128), new THREE.MeshStandardMaterial({ color: '#15171b', metalness: 0.8, roughness: 0.35 }));
+  base.position.y = 0.03; G.add(base);
+
+  const col = (mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(RAD - 0.07, RAD - 0.07, 1, 96), mat); G.add(m); return m; };
+  const files = col(new THREE.MeshStandardMaterial({ color: '#1c1f25', metalness: 0.55, roughness: 0.32 }));
+  const foundMat = new THREE.MeshStandardMaterial({ color: '#5a3216', emissive: '#ff5a12', emissiveIntensity: 0.12, roughness: 0.5 });
+  const found = col(foundMat);
+  const selMat = new THREE.MeshStandardMaterial({ color: '#ff8a3d', emissive: '#ff5a12', emissiveIntensity: 0.7, roughness: 0.35 });
+  const sel = col(selMat);
+
+  const scan = new THREE.Mesh(new THREE.TorusGeometry(RAD + 0.02, 0.012, 12, 160), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0 }));
+  scan.rotation.x = Math.PI / 2; G.add(scan);
+  const scanGlow = new THREE.PointLight('#ffd7a8', 0, 4); G.add(scanGlow);
+
+  // particles for the clean burst
+  const PN = 900, pg = new THREE.BufferGeometry(), pos = new Float32Array(PN * 3), seed = [];
+  for (let i = 0; i < PN; i++) seed.push([Math.random() * Math.PI * 2, Math.random(), Math.random(), Math.random()]);
+  pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(pg, new THREE.PointsMaterial({ color: '#ffb25b', size: 0.1, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  G.add(pts);
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const st = {
+    t: 0, lit: 0, scanning: false, scanT: 0, burstT: -1,
+    target: { used: 0.5, found: 0, sel: 0 }, cur: { used: 0, found: 0, sel: 0 },
+  };
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize); resize();
+
+  const v = new THREE.Vector3();
+  const api = {
+    camera: cam,
+    setLevels(used, foundF, selF) { st.target = { used, found: foundF, sel: selF }; },
+    setScanning(on) { st.scanning = on; },
+    burst() { st.burstT = 0; },
+    topY() { return BASE + (st.cur.used) * USABLE; },
+    project(x, y, z) {
+      v.set(x, y, z).project(cam);
+      return { x: (v.x + 1) / 2 * canvas.clientWidth, y: (1 - v.y) / 2 * canvas.clientHeight, z: v.z };
+    },
+    time() { return st.t; },
+  };
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; st.t += dt;
+    st.lit = Math.min(1, st.lit + dt / 1.6);
+    const e = 1 - Math.pow(1 - st.lit, 3);
+    rim.intensity = 180 * e; key.intensity = 2.2 * e; S.environmentIntensity = 0.05 + 0.85 * e; amb.intensity = 0.15 * e;
+
+    const a = reduce ? -0.3 : -0.3 + Math.sin(st.t * 0.08) * 0.35;
+    cam.position.set(Math.sin(a) * 13.4, 2.4, Math.cos(a) * 13.4); cam.lookAt(0, 0.55, 0);
+
+    for (const k of ['used', 'found', 'sel']) st.cur[k] = damp(st.cur[k], st.target[k], 3.2, dt);
+    const used = Math.max(0.001, st.cur.used), fnd = Math.min(st.cur.found, used), sl = Math.min(st.cur.sel, fnd);
+    const filesH = (used - fnd) * USABLE, unselH = (fnd - sl) * USABLE, selH = sl * USABLE;
+    const place = (m, y0, h) => { m.visible = h > 0.002; m.scale.y = Math.max(h, 0.001); m.position.y = y0 + h / 2; };
+    place(files, BASE, filesH);
+    place(found, BASE + filesH, unselH);
+    place(sel, BASE + filesH + unselH, selH);
+    selMat.emissiveIntensity = 0.55 + 0.2 * Math.sin(st.t * 3);
+
+    if (st.scanning) st.scanT += dt;
+    const sp = st.scanning ? (st.scanT % 1.8) / 1.8 : 0;
+    scan.position.y = 0.1 + sp * (H - 0.04);
+    scan.material.opacity = st.scanning ? Math.sin(Math.PI * sp) : Math.max(0, scan.material.opacity - dt * 2);
+    scanGlow.position.y = scan.position.y; scanGlow.intensity = 6 * scan.material.opacity;
+
+    const pa = pg.attributes.position.array;
+    if (st.burstT >= 0) {
+      st.burstT += dt;
+      const top = BASE + used * USABLE;
+      for (let i = 0; i < PN; i++) {
+        const [th, r0, spd, ph] = seed[i];
+        const life = Math.min(1, Math.max(0, (st.burstT - ph * 1.2) / 1.4));
+        const r = Math.sqrt(r0) * (RAD - 0.1) * (1 + life * 1.6);
+        const y = top + life * (1.8 + spd * 1.2) - life * life * 1.2;
+        pa[i * 3] = Math.cos(th) * r; pa[i * 3 + 1] = life > 0 && life < 1 ? y : -10; pa[i * 3 + 2] = Math.sin(th) * r;
+      }
+      pts.material.opacity = 0.9 * Math.max(0, 1 - Math.max(0, st.burstT - 1.6) / 0.8);
+      if (st.burstT > 2.6) { st.burstT = -1; pts.material.opacity = 0; }
+      pg.attributes.position.needsUpdate = true;
+    }
+    R.render(S, cam);
+    api.onFrame && api.onFrame(dt);
+    if (!document.hidden) requestAnimationFrame(frame);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = performance.now(); requestAnimationFrame(frame); } });
+  requestAnimationFrame(frame);
+  return api;
+}

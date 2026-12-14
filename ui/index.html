@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spare Room</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+
+<header class="top">
+  <div class="brand"><i></i>Spare Room</div>
+  <button class="admin" id="admin" type="button"></button>
+</header>
+
+<div id="chips" class="chips" role="list" aria-label="What was found"></div>
+
+<section class="readout" id="readout" aria-live="polite">
+  <b id="big">–</b>
+  <small id="sub"></small>
+</section>
+
+<div class="actions">
+  <button class="ghost icon-btn" id="safe" type="button" hidden></button>
+  <button class="primary" id="go" type="button">Scan</button>
+</div>
+
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <header>
+    <span class="d-icon" id="d-icon"></span>
+    <div><h2 id="d-name"></h2><p id="d-size"></p></div>
+    <button class="ghost icon-btn" id="d-close" type="button" aria-label="Close"></button>
+  </header>
+  <p class="d-what" id="d-what"></p>
+  <div class="d-method" id="d-method"></div>
+  <div class="d-bar" id="d-bar"></div>
+  <ul class="d-list" id="d-list"></ul>
+</aside>
+
+<div class="sheet-wrap" id="sheet" aria-hidden="true">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="s-title">
+    <h2 id="s-title"></h2>
+    <ul id="s-rows"></ul>
+    <div class="s-actions"><button class="ghost" id="s-cancel" type="button">Cancel</button><button class="primary" id="s-ok" type="button">Clean</button></div>
+  </div>
+</div>
+
+<div class="tip" id="tip" role="tooltip"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
