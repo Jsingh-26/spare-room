@@ -8,7 +8,7 @@ A small Windows app that finds space you can get back on your C: drive and clean
 
 ## Install
 
-1. Open the newest release on this repo's **Releases** page and download **Spare Room Setup.exe** (installs for you only, no admin needed) or **Spare Room (portable).exe** (runs without installing).
+1. Open the newest release on this repo's **Releases** page and download **Spare-Room-Setup.exe** (installs for you only, no admin needed) or **Spare-Room-portable.zip** (unzip and run `Spare Room.exe`, keeping `WebView2Loader.dll` beside it).
 2. Windows SmartScreen may say "Windows protected your PC", because the app isn't code-signed. Click **More info**, then **Run anyway**.
 3. Open Spare Room from the Start menu and press **Scan**.
 
@@ -43,12 +43,15 @@ Files that are in use (for example, a cache while the browser is open) are skipp
 - The window's Content Security Policy blocks every outside connection: `connect-src` allows only the app's own local IPC channel.
 - WebView2 background features (SmartScreen lookups, spell-check downloads, component updates, sync, pings) are switched off with browser arguments.
 - `scripts/verify-offline.sh` checks all of this and runs on every build; the build fails if any check fails.
+- The built `spare-room.exe` imports no networking DLL (no `ws2_32`, `wininet`, `winhttp`, `urlmon`); `build-from-linux.sh` checks that too.
 
 WebView2 itself is part of Windows and is updated by Windows Update, separately from this app.
 
 ## Build it yourself
 
-GitHub Actions builds both .exe files on every push to `main` (`.github/workflows/build.yml`). Locally on Windows: install Rust, then `cd src-tauri && npx @tauri-apps/cli@2 build`.
+- **GitHub Actions** builds on every push to `main` (`.github/workflows/build.yml`) once Actions can run on this account.
+- **From Linux:** `scripts/build-from-linux.sh` cross-builds the installer and portable zip, runs the offline checks, and confirms the .exe imports no networking DLL.
+- **On Windows:** install Rust, then `cd src-tauri && npx @tauri-apps/cli@2 build`.
 
 Open `ui/index.html` in a browser to preview the screen with sample data.
 
