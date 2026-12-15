@@ -28,3 +28,10 @@ The circling icons are gone. Each category has a fixed place and its own colour:
 - Start screen: the scan waits for the big Start cleaning button; small round buttons below it open Apps, Startup, Virus check and Auto clean.
 - Each category sends its own shapes into the jar while cleaning: temp scraps with a clock, mini browser windows, scuttling bugs, twin pages, flapping folders, cogs, update packets, crumpled paper, pages with a download arrow, heavy GB blocks, taped boxes. The jar's fill takes the colour of what is pouring in and glows as things land.
 - Confetti in the category colours when each section finishes, and a bigger burst on the Done screen.
+
+## 1.4.0
+
+- **Recycle Bin, fixed.** In 1.3 the bin card came first among your picks, so everything picked after it (downloads, large files, installers) landed in the bin and the next scan found it again. Empty folders also went to the bin on every clean, including Auto clean. Now the bin card comes last and shows what it holds right now, empty folders are removed directly, and emptying is checked against Windows' own count afterwards. The Done screen says what still waits in the bin, with an Empty button, and names any section whose files were in use.
+- **Layout.** The jar is fitted between the top bar and the headline for the window it is in (any size, 100% to 150% scaling). The icons beside it get more columns or get smaller when space is short, and beside an open card they move into the free space. Flying shapes and confetti are clipped below the top bar. The window fits itself to the screen at start.
+- **Shapes.** Each section's shape is about twice as big and flies for about 1.7 s, one section at a time in turns, with a dark halo so it reads on the glass. The old orange point fountain is gone.
+- **Settings.** Start with Windows (opens minimised), desktop shortcut, taskbar pin steps. Shown once on first run.

@@ -60,16 +60,9 @@ export function createStage(canvas) {
   const flashRing = new THREE.Mesh(new THREE.RingGeometry(0.98, 1, 128), new THREE.MeshBasicMaterial({ color: '#7EE3B9', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
   flashRing.rotation.x = -Math.PI / 2; flashRing.position.y = 0.01; S.add(flashRing);
 
-  // particles for the clean burst
-  const PN = 900, pg = new THREE.BufferGeometry(), pos = new Float32Array(PN * 3), seed = [];
-  for (let i = 0; i < PN; i++) seed.push([Math.random() * Math.PI * 2, Math.random(), Math.random(), Math.random()]);
-  pg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const pts = new THREE.Points(pg, new THREE.PointsMaterial({ color: '#ffb25b', size: 0.1, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-  G.add(pts);
-
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const st = {
-    t: 0, lit: 0, zoom: 1, zoomTo: 1, look: 0, lookTo: 0, pulse: 0, scanning: false, scanT: 0, burstT: -1, flashT: -1, shift: 0, shiftTo: 0,
+    t: 0, lit: 0, zoom: 1, zoomTo: 1, look: 0, lookTo: 0, pulse: 0, scanning: false, scanT: 0, flashT: -1, shift: 0, shiftTo: 0,
     target: { used: 0.5, found: 0, sel: 0 }, cur: { used: 0, found: 0, sel: 0 },
   };
 
@@ -84,7 +77,6 @@ export function createStage(canvas) {
     camera: cam,
     setLevels(used, foundF, selF) { st.target = { used, found: foundF, sel: selF }; },
     setScanning(on) { st.scanning = on; },
-    burst() { st.burstT = 0; },
     flash() { st.flashT = 0; },
     shiftX(x) { st.shiftTo = x; },
     topY() { return BASE + (st.cur.used) * USABLE; },
@@ -105,6 +97,36 @@ export function createStage(canvas) {
     // A short glow on the fill when something lands in it.
     pulse() { st.pulse = Math.min(1.4, st.pulse + 0.35); },
     zoom(z, look = (z - 1) * 1.2) { st.zoomTo = z; st.lookTo = look; },
+    // Places the jar so its rim sits at topPx and its base at bottomPx on screen.
+    // Works for any window size, so nothing ends up under the header or the headline.
+    measure(topPx, bottomPx) { this._dry = true; try { return this.fit(topPx, bottomPx); } finally { this._dry = false; } },
+    fit(topPx, bottomPx) {
+      const h = canvas.clientHeight || 1, want = Math.max(40, bottomPx - topPx), mid = (topPx + bottomPx) / 2;
+      const tc = cam.clone();
+      const pr = (z, look, y) => {
+        const D = 13.4 * z;
+        tc.position.set(Math.sin(-0.3) * D, 2.4 * z, Math.cos(-0.3) * D); tc.lookAt(0, 0.55 + look, 0); tc.updateMatrixWorld();
+        v.set(0, y, 0).project(tc); return (1 - v.y) / 2 * h;
+      };
+      const lookFor = (z) => { // the look that puts the jar's middle at `mid`
+        let lo = -6, hi = 6;
+        for (let i = 0; i < 28; i++) { const m = (lo + hi) / 2; const y = (pr(z, m, 0.06) + pr(z, m, H + 0.06)) / 2; if (y < mid) lo = m; else hi = m; }
+        return (lo + hi) / 2;
+      };
+      let zlo = 0.4, zhi = 6;
+      for (let i = 0; i < 26; i++) {
+        const z = (zlo + zhi) / 2, l = lookFor(z), size = pr(z, l, 0.06) - pr(z, l, H + 0.06);
+        if (size > want) zlo = z; else zhi = z;
+      }
+      const z = (zlo + zhi) / 2, l = lookFor(z);
+      // Radius on screen at the target camera, for the caller to fit icons around it.
+      const D = 13.4 * z; tc.position.set(Math.sin(-0.3) * D, 2.4 * z, Math.cos(-0.3) * D); tc.lookAt(0, 0.55 + l, 0); tc.updateMatrixWorld();
+      const w = canvas.clientWidth || 1;
+      v.set(0, H / 2 + 0.06, 0).project(tc); const cx = (v.x + 1) / 2 * w;
+      v.set(RAD, H / 2 + 0.06, 0).project(tc); const ex = (v.x + 1) / 2 * w;
+      if (!this._dry) { st.zoomTo = z; st.lookTo = l; }
+      return { z, r: Math.abs(ex - cx) };
+    },
   };
 
   let last = performance.now();
@@ -115,7 +137,7 @@ export function createStage(canvas) {
     rim.intensity = 180 * e; key.intensity = 2.2 * e; S.environmentIntensity = 0.05 + 0.85 * e; amb.intensity = 0.15 * e;
 
     const a = reduce ? -0.3 : -0.3 + Math.sin(st.t * 0.08) * 0.35;
-    st.shift = damp(st.shift, st.shiftTo, 4, dt); st.zoom = damp(st.zoom, st.zoomTo, 4, dt); st.look = damp(st.look, st.lookTo, 4, dt);
+    st.shift = damp(st.shift, st.shiftTo, 4, dt); st.zoom = damp(st.zoom, st.zoomTo, 5, dt); st.look = damp(st.look, st.lookTo, 5, dt);
     const D = 13.4 * st.zoom;
     cam.position.set(Math.sin(a) * D + st.shift, 2.4 * st.zoom, Math.cos(a) * D); cam.lookAt(st.shift, 0.55 + st.look, 0);
     if (st.flashT >= 0) {
@@ -144,22 +166,6 @@ export function createStage(canvas) {
     scan.material.opacity = st.scanning ? Math.sin(Math.PI * sp) : Math.max(0, scan.material.opacity - dt * 2);
     scanGlow.position.y = scan.position.y; scanGlow.intensity = 6 * scan.material.opacity;
 
-    const pa = pg.attributes.position.array;
-    if (st.burstT >= 0) {
-      st.burstT += dt;
-      const top = BASE + used * USABLE;
-      for (let i = 0; i < PN; i++) {
-        const [th, r0, spd, ph] = seed[i];
-        const life = Math.min(1, Math.max(0, (st.burstT - ph * 1.2) / 1.4));
-        // A low fountain that falls back into the drive, so it never reaches the header.
-        const r = Math.sqrt(r0) * (RAD - 0.1) * (1 + life * 0.5);
-        const y = Math.min(H + 0.25, top + life * (0.7 + spd * 0.4) - life * life * 0.8);
-        pa[i * 3] = Math.cos(th) * r; pa[i * 3 + 1] = life > 0 && life < 1 ? y : -10; pa[i * 3 + 2] = Math.sin(th) * r;
-      }
-      pts.material.opacity = 0.9 * Math.max(0, 1 - Math.max(0, st.burstT - 1.6) / 0.8);
-      if (st.burstT > 2.6) { st.burstT = -1; pts.material.opacity = 0; }
-      pg.attributes.position.needsUpdate = true;
-    }
     R.render(S, cam);
     api.onFrame && api.onFrame(dt);
     if (!document.hidden) requestAnimationFrame(frame);

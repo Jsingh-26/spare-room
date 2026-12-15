@@ -37,13 +37,13 @@ body[data-phase="found"] .aura { opacity: .12; }
 .steps li { padding: 6px 12px; border-radius: 999px; transition: color .3s, background .3s; }
 .steps li.now { color: var(--ink); background: rgba(255, 255, 255, .08); }
 .steps li.past { color: var(--mint); }
-.admin { justify-self: end; display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--glass-line); color: var(--muted); font-size: 12.5px; }
+.admin { white-space: nowrap; justify-self: end; display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--glass-line); color: var(--muted); font-size: 12.5px; }
 .admin:hover { color: var(--ink); border-color: rgba(255, 255, 255, .3); }
 .admin.on { color: var(--mint); cursor: default; }
 
 /* Header tools */
 .tools { justify-self: end; display: flex; align-items: center; gap: 6px; }
-.tools button { display: flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--glass-line); color: var(--muted); font-size: 12.5px; }
+.tools button { white-space: nowrap; display: flex; align-items: center; gap: 7px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--glass-line); color: var(--muted); font-size: 12.5px; }
 .tools button:hover:not(:disabled) { color: var(--ink); border-color: rgba(255, 255, 255, .3); }
 .tools button.now, .tools button.now:hover:not(:disabled) { color: #0b0c0e; background: var(--ink); border-color: var(--ink); }
 .tools button:disabled { opacity: .35; cursor: default; }
@@ -105,7 +105,8 @@ body[data-phase="cleaning"] .orb:not(.dim) .ball { animation: breathe 1.1s ease-
 .primary:disabled { opacity: .35; cursor: default; transform: none; }
 .ghost { padding: 12px 18px; border-radius: 999px; border: 1px solid var(--glass-line); color: var(--muted); white-space: nowrap; }
 .ghost:hover { color: var(--ink); border-color: rgba(255, 255, 255, .3); }
-body[data-phase="scanning"] .actions, body[data-phase="cleaning"] .actions { opacity: 0; pointer-events: none; }
+body[data-phase="cleaning"] .actions { opacity: 0; pointer-events: none; }
+.actions .ghost { display: inline-flex; align-items: center; gap: 8px; }
 
 /* "Scan complete" check that pops over the drive. */
 .badge { position: fixed; left: 50%; top: 32%; width: 140px; height: 140px; margin: -70px 0 0 -70px; border-radius: 50%; z-index: 4; pointer-events: none;
@@ -218,7 +219,7 @@ body.carded .quick { display: none; }
 .quick svg { width: 22px; height: 22px; }
 body[data-phase="idle"] .headline, body[data-phase="done"] .headline { bottom: 214px; }
 body[data-phase="idle"] .actions, body[data-phase="done"] .actions { bottom: 112px; }
-@media (max-width: 1500px) { .tools button[data-tool] span { display: none; } .tools button[data-tool] { padding: 7px 9px; } }
+@media (max-width: 1760px) { .tools button[data-tool] span { display: none; } .tools button[data-tool] { padding: 7px 9px; } }
 
 /* Auto clean */
 .c-body > .auto { flex: 1; min-height: 0; }
@@ -246,3 +247,32 @@ body[data-phase="idle"] .actions, body[data-phase="done"] .actions { bottom: 112
 
 .auto::-webkit-scrollbar { width: 8px; } .auto::-webkit-scrollbar-thumb { background: #2b2f35; border-radius: 4px; }
 .arow small { font-size: 11px; }
+
+/* Settings */
+.settings { display: grid; gap: 12px; }
+.settings .bigsw, .settings .pinhow { justify-content: flex-start; }
+.settings .bigsw > span:nth-child(2), .settings .pinhow > span:nth-child(2) { flex: 1; }
+.settings .lead { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: rgba(255, 255, 255, .05); color: var(--ink); flex: none; }
+.settings .bigsw.on .lead { background: rgba(126, 227, 185, .14); color: var(--mint); }
+.pinhow { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border-radius: 16px; border: 1px dashed var(--glass-line); }
+.pinhow b { display: block; font-size: 15.5px; font-weight: 600; }
+.pinhow small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; line-height: 1.45; }
+.pinhow em { font-style: normal; color: var(--ink); }
+
+/* Short windows (e.g. 150% Windows scaling on a laptop): tighter text and buttons, so the jar keeps its room. */
+@media (max-height: 660px) {
+  .top { padding: 12px 20px; }
+  .headline b { font-size: clamp(38px, 8vh, 52px); }
+  .headline small { margin-top: 6px; font-size: 13px; }
+  .headline { bottom: 96px; }
+  .actions { bottom: 30px; }
+  .primary { padding: 11px 24px; font-size: 15px; }
+  .ghost { padding: 10px 16px; }
+  .quick { bottom: 14px; gap: 18px; }
+  .quick button i { width: 38px; height: 38px; }
+  .quick svg { width: 18px; height: 18px; }
+  .quick button { font-size: 11px; gap: 4px; }
+  body[data-phase="idle"] .headline, body[data-phase="done"] .headline { bottom: 160px; }
+  body[data-phase="idle"] .actions, body[data-phase="done"] .actions { bottom: 84px; }
+  .cardwrap { top: 58px; bottom: 14px; }
+}

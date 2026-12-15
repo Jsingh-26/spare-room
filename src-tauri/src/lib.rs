@@ -3,6 +3,7 @@ mod clean;
 mod defender;
 mod scan;
 mod schedule;
+mod settings;
 mod startup;
 mod sys;
 
@@ -89,6 +90,22 @@ async fn schedule_run_now(cats: Vec<String>) -> Result<schedule::LastRun, String
 }
 
 #[tauri::command]
+fn settings_get() -> settings::Settings {
+    settings::get()
+}
+
+#[tauri::command]
+fn settings_set(what: String, on: bool) -> Result<settings::Settings, String> {
+    match what.as_str() {
+        "startup" => settings::set_startup(on)?,
+        "desktop" => settings::set_desktop_shortcut(on)?,
+        "welcomed" => settings::mark_welcomed(),
+        _ => return Err("unknown setting".into()),
+    }
+    Ok(settings::get())
+}
+
+#[tauri::command]
 fn open_windows_page(uri: String) -> bool {
     sys::open_windows_page(&uri)
 }
@@ -99,19 +116,51 @@ fn bin_size() -> (u64, u64) {
     sys::recycle_bin_size()
 }
 
+#[derive(serde::Serialize, Clone)]
+struct Tick {
+    id: &'static str,
+    files: u64,
+    hashed: u64,
+}
+
 #[tauri::command]
 async fn scan(app: tauri::AppHandle) -> Result<Vec<scan::Category>, String> {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    scan::STOP.store(false, Relaxed);
     let app2 = app.clone();
-    let (cats, found) = tauri::async_runtime::spawn_blocking(move || {
+    // A progress line every third of a second: which check, how many files, how much compared.
+    let running = Arc::new(AtomicBool::new(true));
+    let (r2, app3) = (running.clone(), app.clone());
+    std::thread::spawn(move || {
+        while r2.load(Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let id = *scan::CURRENT.lock().unwrap();
+            let _ = app3.emit("scan-tick", Tick { id, files: scan::FILES.load(Relaxed), hashed: scan::HASHED.load(Relaxed) });
+        }
+    });
+    let res = tauri::async_runtime::spawn_blocking(move || {
         scan::scan_all(|c| {
             let _ = app2.emit("scan-progress", c.clone());
         })
     })
-    .await
-    .map_err(|e| e.to_string())?;
+    .await;
+    running.store(false, Relaxed);
+    let (cats, found) = res.map_err(|e| e.to_string())?;
     let state: State<AppState> = app.state();
     *state.found.lock().unwrap() = found;
     Ok(cats)
+}
+
+/// Stops the whole scan; what was found so far is kept.
+#[tauri::command]
+fn scan_stop() {
+    scan::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Skips the check that is running now and goes on with the next one.
+#[tauri::command]
+fn scan_skip() {
+    scan::SKIP.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -147,15 +196,63 @@ fn show_in_explorer(path: String) {
     sys::show_in_explorer(std::path::Path::new(&path));
 }
 
+/// Keeps the window inside the screen at any Windows scaling (100%, 125%, 150%...).
+fn fit_to_screen(w: &tauri::WebviewWindow) {
+    let Ok(Some(m)) = w.current_monitor() else { return };
+    let sf = m.scale_factor();
+    let area = m.work_area();
+    let (aw, ah) = (area.size.width as f64 / sf, area.size.height as f64 / sf);
+    let Ok(size) = w.inner_size() else { return };
+    let (cw, ch) = (size.width as f64 / sf, size.height as f64 / sf);
+    // Leave room for the title bar and a little margin.
+    let (mw, mh) = (aw * 0.94, (ah - 40.0) * 0.96);
+    if cw > mw || ch > mh {
+        let _ = w.set_size(tauri::LogicalSize::new(cw.min(mw), ch.min(mh)));
+        let _ = w.center();
+    }
+}
+
 pub fn run() {
     // Started by the Windows schedule: clean the chosen safe items with no window, then quit.
     if std::env::args().any(|a| a == "--auto-clean") {
         schedule::run("schedule");
         return;
     }
+    // Used by the Windows test machine: scan this PC with no window and write what was found.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--self-test") {
+        let out = args.get(i + 1).cloned().unwrap_or_else(|| "spare-room-self-test.json".into());
+        let t = std::time::Instant::now();
+        let (cats, _) = scan::scan_all(|_| {});
+        let summary = serde_json::json!({
+            "version": env!("CARGO_PKG_VERSION"),
+            "seconds": t.elapsed().as_secs_f64(),
+            "admin": sys::is_admin(),
+            "bin": sys::recycle_bin_size(),
+            "sections": cats.iter().map(|c| serde_json::json!({"id": c.id, "count": c.count, "bytes": c.size, "cut": c.cut})).collect::<Vec<_>>(),
+        });
+        let _ = std::fs::write(out, serde_json::to_string_pretty(&summary).unwrap_or_default());
+        return;
+    }
+    let at_login = std::env::args().any(|a| a == "--startup");
     tauri::Builder::default()
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![bin_size, schedule_get, schedule_set, schedule_run_now, list_apps, uninstall_app, startup_list, startup_set, defender_scan, open_windows_page, system_info, scan, clean, relaunch_admin, show_in_explorer])
-        .run(tauri::generate_context!())
-        .expect("error while running Spare Room");
+        .setup(move |app| {
+            if let Some(w) = app.get_webview_window("main") {
+                fit_to_screen(&w);
+                // Started with Windows: wait in the taskbar instead of popping up.
+                if at_login { let _ = w.minimize(); }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![scan_stop, scan_skip, settings_get, settings_set, bin_size, schedule_get, schedule_set, schedule_run_now, list_apps, uninstall_app, startup_list, startup_set, defender_scan, open_windows_page, system_info, scan, clean, relaunch_admin, show_in_explorer])
+        .build(tauri::generate_context!())
+        .expect("error while running Spare Room")
+        .run(|_, event| {
+            // Closing the window ends everything at once, even mid-scan or mid-hash.
+            if let tauri::RunEvent::Exit = event {
+                scan::STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+                std::process::exit(0);
+            }
+        });
 }

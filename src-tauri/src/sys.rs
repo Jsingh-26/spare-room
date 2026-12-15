@@ -93,9 +93,33 @@ pub fn recycle_bin_size() -> (u64, u64) {
     if hr < 0 { return (0, 0); }
     (info.i64Size.max(0) as u64, info.i64NumItems.max(0) as u64)
 }
+// Off Windows (tests only), a plain folder stands in for the Recycle Bin.
+#[cfg(not(windows))]
+pub fn fake_trash() -> PathBuf {
+    dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("SpareRoomFakeTrash")
+}
 #[cfg(not(windows))]
 pub fn recycle_bin_size() -> (u64, u64) {
-    (0, 0)
+    let t = fake_trash();
+    let items = std::fs::read_dir(&t).map(|r| r.count() as u64).unwrap_or(0);
+    let size = walkdir::WalkDir::new(&t).into_iter().filter_map(|e| e.ok()).filter(|e| e.file_type().is_file()).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
+    (size, items)
+}
+
+/// Empties the Recycle Bin on every drive and checks that it really is empty.
+/// Returns (bytes removed, bytes and items still in the bin afterwards).
+pub fn empty_recycle_bin_checked() -> (u64, u64, u64) {
+    let (before, n) = recycle_bin_size();
+    if n == 0 && before == 0 { return (0, 0, 0); } // Windows reports an error when asked to empty an empty bin
+    let _ = empty_recycle_bin();
+    // Windows can take a moment to update its count.
+    let mut after = recycle_bin_size();
+    for _ in 0..6 {
+        if after.1 == 0 { break; }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        after = recycle_bin_size();
+    }
+    (before.saturating_sub(after.0), after.0, after.1)
 }
 
 #[cfg(windows)]
@@ -114,7 +138,8 @@ pub fn empty_recycle_bin() -> bool {
 }
 #[cfg(not(windows))]
 pub fn empty_recycle_bin() -> bool {
-    false
+    let t = fake_trash();
+    !t.exists() || std::fs::remove_dir_all(&t).is_ok()
 }
 
 /// Moves files to the Recycle Bin (undoable). Returns true if the shell call succeeded.
@@ -140,8 +165,16 @@ pub fn to_recycle_bin(paths: &[PathBuf]) -> bool {
     r == 0
 }
 #[cfg(not(windows))]
-pub fn to_recycle_bin(_paths: &[PathBuf]) -> bool {
-    false
+pub fn to_recycle_bin(paths: &[PathBuf]) -> bool {
+    let t = fake_trash();
+    if std::fs::create_dir_all(&t).is_err() { return false; }
+    let mut ok = true;
+    for (i, p) in paths.iter().enumerate() {
+        let name = format!("{}-{}-{}", std::process::id(), i, p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+        let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        if std::fs::rename(p, t.join(format!("{stamp}-{name}"))).is_err() { ok = false; }
+    }
+    ok
 }
 
 /// Starts a second copy of the app with the Windows admin prompt.

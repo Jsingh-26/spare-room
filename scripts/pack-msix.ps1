@@ -1,12 +1,12 @@
 # Builds the Microsoft Store package (unsigned; the Store signs it).
 #
-#   scripts/pack-msix.ps1 -Version 1.3.0
-#   scripts/pack-msix.ps1 -Version 1.3.0 -Certificate test.pfx -CertificatePassword pass   # to install it locally or run the certification kit
+#   scripts/pack-msix.ps1 -Version 1.4.0
+#   scripts/pack-msix.ps1 -Version 1.4.0 -Certificate test.pfx -CertificatePassword pass   # to install it locally or run the certification kit
 #
 # Needs Rust, Node and the Windows SDK (makeappx.exe and makepri.exe), the same
 # tools Wordwright's pack-msix.ps1 uses. Every upload needs a higher -Version.
 param(
-    [string]$Version = "1.3.0",
+    [string]$Version = "1.4.0",
     [string]$MakeAppx,
     [string]$Certificate,
     [string]$CertificatePassword,

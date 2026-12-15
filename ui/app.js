@@ -26,12 +26,14 @@ const CATS = {
 };
 const ORDER = ['user_temp', 'browser_cache', 'crash_dumps', 'old_downloads', 'old_installers', 'duplicates', 'large_files', 'empty_folders', 'recycle_bin', 'windows_temp', 'update_cache'];
 const LEFT = ['user_temp', 'browser_cache', 'crash_dumps', 'duplicates', 'empty_folders', 'windows_temp', 'update_cache'];
-// The Recycle Bin comes first, so anything moved there later in this run can still be restored.
-const PICK_ORDER = ['recycle_bin', 'old_downloads', 'large_files', 'old_installers'];
+// The Recycle Bin comes last: what you pick before it waits there, so its card shows the true total
+// and one press leaves it empty. (In 1.3 it came first, so every later pick refilled it.)
+const PICK_ORDER = ['old_downloads', 'large_files', 'old_installers', 'recycle_bin'];
 const METHOD = {
   recycle: ['rotate-ccw', 'Goes to the Recycle Bin, so you can restore it'],
   delete: ['refresh-cw', 'Deleted for good. It rebuilds itself when needed'],
   empty_bin: ['trash-2', 'Deleted for good'],
+  remove_empty: ['folder-x', 'Removed. There is nothing in them to restore'],
 };
 
 const $ = (id) => document.getElementById(id);
@@ -115,7 +117,7 @@ function paintOrbs() {
     e.classList.toggle('dim', !!dim);
     if (!o.cleaning) {
       o.dTo = orbSize(id);
-      e.querySelector('.v').textContent = !scanned ? '–' : done ? 'Cleaned' : !full ? 'Nothing' : c.size ? fmt(c.size) : `${c.count} folders`;
+      e.querySelector('.v').textContent = !scanned ? (S.phase === 'scanning' || S.phase === 'idle' ? '–' : 'Not checked') : c.cut === 'skipped' ? 'Skipped' : done ? 'Cleaned' : !full ? 'Nothing' : c.size ? fmt(c.size) : `${c.count} folders`;
     }
   }
 }
@@ -125,30 +127,44 @@ function orbClick(id) {
   if (S.phase === 'safe' && g === 'safe') openReview();
   else if (S.phase === 'picks' && g === 'pick' && S.queue.includes(id)) { S.qi = S.queue.indexOf(id); showCard(); }
 }
+let orbFit = 1;
+function orbCols(span, carded) {
+  const nl = LEFT.filter((id) => orbs.has(id)).length, nr = PICK_ORDER.filter((id) => orbs.has(id)).length;
+  // Beside an open card width is short, so the icons stay in narrow columns and get smaller instead.
+  if (carded) { const rows = Math.max(1, Math.floor(span / 64)); return { colsL: Math.max(nl > 4 ? 2 : 1, Math.min(3, Math.ceil(nl / rows))), colsR: Math.min(2, Math.ceil(nr / rows)) }; }
+  const rows = Math.max(1, Math.floor(span / 78));
+  return { colsL: Math.min(4, Math.max(nl > 4 ? 2 : 1, Math.ceil(nl / rows))), colsR: Math.min(4, Math.max(2, Math.ceil(nr / rows))) };
+}
 function layoutOrbs(t) {
   const j = stage.jar(); if (!j || !isFinite(j.cx)) return;
   const carded = el.body.classList.contains('carded');
   const left = LEFT.filter((id) => orbs.has(id)), right = PICK_ORDER.filter((id) => orbs.has(id));
-  const roomy = !carded && (S.phase === 'idle' || S.phase === 'done');
-  const y0 = Math.max(92, j.top - 6), y1 = roomy ? Math.min(innerHeight - 330, j.bottom + 10) : Math.min(innerHeight - 170, j.bottom + 120);
+  // The band the icons may use: below the header, above the headline.
+  const y0 = BOX.hdr + 26, y1 = BOX.headTop - 30;
+  const span = Math.max(120, y1 - y0);
+  // Each column spreads its icons over the band. Short windows get more columns, so a ball and
+  // its two-line label always fit.
+  const { colsL, colsR } = orbCols(span, carded);
+  const most = Math.max(Math.ceil(left.length / colsL), Math.ceil(right.length / colsR));
+  orbFit = Math.max(0.4, Math.min(1, (span / most - 40) / 92));
   const place = (list, side, cols) => {
-    const n = list.length, step = (y1 - y0) / n;
-    list.forEach((id, k) => {
-      const col = cols === 2 ? k % 2 : 0;
-      const x = j.cx + side * (j.r + 70 + col * 104);
-      const y = y0 + step * (k + 0.5);
-      const o = orbs.get(id);
-      o.x = x; o.y = y + Math.sin(t * 1.4 + k * 1.7 + (side > 0 ? 2 : 0)) * 3.5;
-    });
+    for (let col = 0; col < cols; col++) {
+      const mine = list.filter((_, k) => k % cols === col), step = span / mine.length;
+      mine.forEach((id, i) => {
+        const o = orbs.get(id), k = list.indexOf(id);
+        o.x = j.cx + side * (j.r + 64 + col * Math.max(88, 104 * orbFit));
+        o.y = y0 + step * (i + 0.5) + Math.sin(t * 1.4 + k * 1.7 + (side > 0 ? 2 : 0)) * 3;
+      });
+    }
   };
-  place(left, -1, left.length > 4 ? 2 : 1);
-  place(right, 1, carded ? 1 : 2);
+  place(left, -1, colsL);
+  place(right, 1, colsR);
 }
 let lastT = 0;
 stage.onFrame = (dt) => {
   const t = (lastT += dt);
   layoutOrbs(t);
-  const k = el.body.classList.contains('carded') ? 0.74 : (S.phase === 'idle' || S.phase === 'done') ? 0.8 : 1; // smaller while a card is open
+  const k = orbFit * (el.body.classList.contains('carded') ? 0.86 : 1); // sized to the space they have
   for (const [, o] of orbs) {
     let target = o.dTo * k;
     if (o.cleaning) target = (o.from + (o.to * k - o.from) * o.shrink);
@@ -166,11 +182,13 @@ let spawnAcc = 0;
 function fxFrame(dt) {
   if (S.phase === 'cleaning' && cleanAnim) {
     const j = stage.jar(), live = cleanAnim.ids.filter((id) => (orbs.get(id)?.shrink ?? 1) < 1 && has(cat(id)));
-    spawnAcc += dt * 13 * live.length;
+    // A steady stream from each section, taking turns, so every shape can be seen on its own.
+    spawnAcc += dt * Math.min(14, 4.5 * live.length);
+    const scale = Math.max(0.7, Math.min(1.15, j.r / 120));
     while (spawnAcc >= 1 && live.length) {
       spawnAcc -= 1;
-      const id = live[Math.floor(Math.random() * live.length)], o = orbs.get(id);
-      fx.send(id, CATS[id].color, { x: o.x, y: o.y, d: o.d }, j);
+      const id = live[(cleanAnim.turn = ((cleanAnim.turn || 0) + 1) % live.length)], o = orbs.get(id);
+      fx.send(id, CATS[id].color, { x: o.x, y: o.y, d: o.d }, j, scale);
     }
     // The jar takes the colour of what is pouring in, one category after another.
     const k = Math.floor(performance.now() / 900) % Math.max(1, live.length);
@@ -181,11 +199,11 @@ function fxFrame(dt) {
 function celebrate(ids, big) {
   const j = stage.jar(), colors = ids.map((id) => CATS[id]?.color).filter(Boolean);
   const all = colors.length ? colors : ['#7EE3B9', '#FFD08A', '#9775FA', '#339AF0'];
-  fx.confetti(j.cx, j.top + 10, all.concat(['#ffffff']), big ? 220 : 130, big ? 1.15 : 0.95);
+  fx.confetti(j.cx, j.top + 10, all.concat(['#ffffff']), big ? 200 : 120, big ? 0.9 : 0.75);
   for (const id of ids) { const o = orbs.get(id); if (o) fx.confetti(o.x, o.y, [CATS[id].color, '#ffffff'], 26, 0.55); }
 }
 let cleanAnim = null;
-const MIN_CLEAN_MS = 3200;
+const MIN_CLEAN_MS = 4200;
 function tickClean() {
   const a = cleanAnim, p = Math.min(a.real, (performance.now() - a.start) / MIN_CLEAN_MS);
   a.p = p;
@@ -216,15 +234,22 @@ function render() {
     const i = order.indexOf(li.dataset.s), n = order.indexOf(step);
     li.className = i === n ? 'now' : i < n ? 'past' : '';
   });
-  el.alt.hidden = true; el.go.hidden = false; el.go.disabled = false; el.go.classList.remove('mint');
+  el.alt.hidden = true; el.go.hidden = false; el.go.disabled = false; el.go.className = 'primary';
   el.go.classList.toggle('big', S.phase === 'idle');
   if (S.phase === 'idle') {
     head(d ? `Drive ${d.letter}` : '', d ? fmt(d.free) : '–', 'free');
     el.go.innerHTML = icon('sparkles', 20, 2) + 'Start cleaning';
   } else if (S.phase === 'scanning') {
-    head('Scanning', fmt(foundBytes()), S.scanning ? `${S.scanning}…` : 'Looking…', 'hot');
+    const t = S.tick, live = t && t.id && CATS[t.id];
+    const detail = live && t.files ? ` · ${t.files.toLocaleString()} files${t.hashed ? `, ${fmt(t.hashed)} compared` : ''}` : '';
+    head('Scanning', fmt(foundBytes()), S.stopping ? 'Stopping…' : (live ? CATS[t.id].name : S.scanning || 'Looking') + detail, 'hot');
+    // You can always stop: Skip leaves out the check that is running, Stop ends the scan.
+    el.go.className = 'ghost'; el.go.innerHTML = icon('x', 16, 2.2) + (S.stopping ? 'Stopping…' : 'Stop scan'); el.go.disabled = !!S.stopping;
+    el.alt.hidden = !live || S.stopping; if (live) el.alt.textContent = `Skip ${CATS[t.id].name.toLowerCase()}`;
   } else if (S.phase === 'found') {
-    head('Scan complete', fmt(foundBytes()), 'found on your PC', 'ok');
+    const stopped = S.cats.some((c) => c.cut === 'stopped') || ORDER.some((id) => orbs.has(id) && !cat(id));
+    const cutNotes = S.cats.filter((c) => c.cut && c.cut !== 'stopped').map((c) => `${CATS[c.id].name}: ${c.cut === 'skipped' ? 'skipped' : c.cut === 'time' ? 'checked the biggest first, then stopped at its time limit' : 'stopped at its file limit'}`);
+    head(stopped ? 'Scan stopped' : 'Scan complete', fmt(foundBytes()), [stopped ? 'found before you stopped it' : 'found on your PC', ...cutNotes].join(' · '), 'ok');
     el.go.textContent = 'Next';
   } else if (S.phase === 'safe') {
     const b = safeBytes(), lk = lockedBytes();
@@ -240,13 +265,26 @@ function render() {
     head('Your picks', '+' + fmt(S.totals.cleaned), 'cleaned so far', S.totals.cleaned ? 'ok' : '');
     el.go.hidden = true;
   } else if (S.phase === 'done') {
-    const notes = [];
-    if (S.totals.recycled) notes.push(`${fmt(S.totals.recycled)} waits in the Recycle Bin`);
-    if (S.totals.skipped) notes.push(`${S.totals.skipped} in use, skipped`);
-    head('All done', '+' + fmt(S.totals.cleaned), notes.join(' · ') || 'space back', 'ok');
+    head('All done', '+' + fmt(S.totals.cleaned), doneNote(), 'ok');
     el.go.textContent = 'Scan again';
+    const b = S.bin;
+    if (b && b.count > 0) { el.alt.hidden = false; el.alt.innerHTML = icon('trash-2', 16, 2) + `Empty Recycle Bin · ${fmt(b.size)}`; }
   }
   renderTools(); paintOrbs(); levels();
+}
+// One plain line under "All done": what still waits, and why anything was left.
+function doneNote() {
+  const n = [];
+  const b = S.bin;
+  if (b && b.count > 0) n.push(`${fmt(b.size)} waits in the Recycle Bin, so you can still get it back`);
+  else if (S.cleaned.has('recycle_bin')) n.push('The Recycle Bin is empty');
+  if (S.binLeft) n.push(`Windows kept ${fmt(S.binLeft)} in the bin`);
+  const sk = Object.entries(S.skips);
+  if (sk.length) {
+    const open = sk.some(([id]) => id === 'browser_cache');
+    n.push(sk.map(([id, k]) => `${k} ${CATS[id]?.name.toLowerCase() || id} in use`).join(', ') + (open ? '. Close your browser and scan again to clear them' : ', left as they are'));
+  }
+  return n.join(' · ') || 'Space back';
 }
 function renderTools() {
   const pk = !!S.info?.packaged, busy = S.phase === 'scanning' || S.phase === 'cleaning';
@@ -254,7 +292,7 @@ function renderTools() {
     const b = el.tools.querySelector(`[data-tool=${k}]`); b.innerHTML = icon(ic, 15, 2) + `<span>${label}</span>`; b.title = label; b.classList.toggle('now', S.tool === k); b.disabled = busy;
     const q = el.quick.querySelector(`[data-tool=${k}]`); q.innerHTML = `<i>${icon(ic, 22, 1.8)}</i><span>${label}</span>`; q.classList.toggle('now', S.tool === k);
   };
-  tb('apps', 'layout-grid', 'Apps'); tb('startup', 'rocket', 'Startup'); tb('virus', 'shield-check', 'Virus check'); tb('auto', 'calendar-clock', 'Auto clean');
+  tb('apps', 'layout-grid', 'Apps'); tb('startup', 'rocket', 'Startup'); tb('virus', 'shield-check', 'Virus check'); tb('auto', 'calendar-clock', 'Auto clean'); tb('settings', 'settings', 'Settings');
   el.admin.hidden = pk;
   const a = S.info?.is_admin;
   el.admin.classList.toggle('on', !!a);
@@ -274,7 +312,7 @@ function levels() {
 // ---------- scan ----------
 async function scan() {
   closeCard(); el.badge.classList.remove('show');
-  Object.assign(S, { inPicks: false, cats: [], cleaned: new Set(), safeOn: new Set(), ticks: new Map(), queue: [], qi: 0, totals: { cleaned: 0, recycled: 0, skipped: 0 }, scanning: '' });
+  Object.assign(S, { inPicks: false, cats: [], cleaned: new Set(), safeOn: new Set(), ticks: new Map(), queue: [], qi: 0, totals: { cleaned: 0, recycled: 0, skipped: 0 }, skips: {}, bin: null, binLeft: 0, scanning: '', tick: null, stopping: false });
   buildOrbs();
   setPhase('scanning'); stage.setScanning(true);
   const un = await api.listen('scan-progress', (e) => {
@@ -282,11 +320,12 @@ async function scan() {
     const o = orbs.get(c.id); if (o && has(c)) { o.el.classList.remove('pop'); void o.el.offsetWidth; o.el.classList.add('pop'); }
     const next = ORDER.find((x) => !cat(x) && orbs.has(x)); S.scanning = next ? CATS[next].name : 'Finishing'; render();
   });
+  const unTick = await api.listen('scan-tick', (e) => { if (S.phase === 'scanning') { S.tick = e.payload; render(); } });
   try {
     S.cats = await api.invoke('scan');
     S.info = await api.invoke('system_info');
   } catch (err) { S.scanning = 'Scan failed: ' + err; }
-  un && un();
+  un && un(); unTick && unTick(); S.tick = null; S.stopping = false;
   stage.setScanning(false);
   // The scan is over: the colour stops, a ring sweeps the floor and a check pops up.
   for (const c of safeCats()) if (!locked(c)) S.safeOn.add(c.id);
@@ -319,10 +358,13 @@ async function clean(picks, ids, bytes) {
   cleanAnim.real = 1;
   while (cleanAnim.p < 1) await wait(50);
   S.totals.cleaned += rep.freed + rep.recycled; S.totals.recycled += rep.recycled; S.totals.skipped += rep.skipped;
+  for (const [id, r] of Object.entries(rep.by_cat || {})) if (r.skipped && id !== 'recycle_bin') S.skips[id] = (S.skips[id] || 0) + r.skipped;
+  if (rep.bin_items_after !== undefined) S.bin = { size: rep.bin_after, count: rep.bin_items_after };
+  if (rep.bin_left) S.binLeft = rep.bin_left;
   for (const id of ids) { const o = orbs.get(id); if (o) o.cleaning = false; }
   cleanAnim = null;
   S.info = await api.invoke('system_info');
-  stage.burst(); celebrate(ids);
+  celebrate(ids);
   setTimeout(() => stage.tint(null), 1500);
   return rep;
 }
@@ -345,21 +387,38 @@ function toPicks() {
 
 // ---------- the card on the right ----------
 let cardMode = 'pick';
+// Fits the jar between the header and the headline, at any window size or Windows scaling,
+// and leaves room above it for the shapes that fly in over the rim.
+const BOX = { hdr: 64, headTop: 600, top: 0, bottom: 0, left: 0, right: 0 };
 function placeStage() {
-  const j = stage.jar(), W = innerWidth;
-  if (!el.body.classList.contains('carded')) {
-    // The start and done screens have more below the jar, so the camera steps back and the jar sits higher.
-    const roomy = S.phase === 'idle' || S.phase === 'done';
-    stage.zoom(roomy ? 1.3 : 1, roomy ? -1.25 : 0); stage.shiftPx(0, j.ppu); el.body.style.setProperty('--dx', '0px'); return;
+  const W = innerWidth, H = innerHeight;
+  const carded = el.body.classList.contains('carded');
+  BOX.hdr = document.querySelector('.top').getBoundingClientRect().bottom;
+  BOX.headTop = el.head.offsetTop;
+  fx.setCeiling(BOX.hdr + 2);
+  const head = Math.max(46, Math.min(90, H * 0.09));           // room for shapes arcing over the rim
+  let top = BOX.hdr + head, bottom = BOX.headTop - 24;
+  let h = Math.min(bottom - top, H * 0.46);
+  // Beside an open card the jar and its icons must fit in what is left of the width.
+  const cw = carded ? el.wrap.getBoundingClientRect().width + 24 : 0;
+  const avail = W - cw - 24;
+  const { colsL, colsR } = orbCols(Math.max(120, BOX.headTop - 30 - BOX.hdr - 26), carded);
+  const sideW = (cols) => 64 + (cols - 1) * 96 + 64;
+  // Shrink the jar until it and its icons fit in the width there is.
+  let r = stage.measure(bottom - h, bottom).r;
+  while (h > 90 && 2 * r + sideW(colsL) + sideW(colsR) + 20 > avail) { h -= 8; r = stage.measure(bottom - h, bottom).r; }
+  top = bottom - h;
+  r = stage.fit(top, bottom).r;
+  BOX.top = top; BOX.bottom = bottom;
+  // Horizontal place: centred, or in the space left of the card with room for the left icons.
+  let dx = 0;
+  if (carded) {
+    const roomL = r + sideW(colsL) + 8, roomR = r + sideW(colsR) + 8;
+    const cx = Math.max(roomL, Math.min((W - cw) / 2, W - cw - roomR));
+    dx = cx - W / 2;
   }
-  const cw = el.wrap.getBoundingClientRect().width;
-  // Step the camera back a little so the jar and its icons fit beside the card.
-  const z = W - cw < 760 ? 1.3 : 1.12;
-  stage.zoom(z);
-  const r = j.r * (j.zoom || 1) / z, ppu = j.ppu * (j.zoom || 1) / z;
-  const want = Math.max(Math.min(W / 2, (W - cw - 24) / 2), r + 70 + 104 + 60);
-  const dx = want - W / 2;
-  stage.shiftPx(dx, ppu); el.body.style.setProperty('--dx', dx + 'px');
+  stage.shiftPx(dx, r / 1.25);
+  el.body.style.setProperty('--dx', dx + 'px');
 }
 addEventListener('resize', placeStage);
 function openCard() { el.wrap.setAttribute('aria-hidden', 'false'); el.body.classList.add('carded'); placeStage(); }
@@ -367,6 +426,7 @@ function closeCard() {
   if (S.phase !== 'cleaning') stage.tint(null);
   el.card.classList.remove('in'); el.wrap.setAttribute('aria-hidden', 'true'); el.body.classList.remove('carded'); placeStage();
   if (S.tool) {
+    if (S.tool === 'settings' && ST.welcome) { ST.welcome = false; api.invoke('settings_set', { what: 'welcomed', on: true }).catch(() => {}); }
     S.tool = null; if (stripResolve) endStrip(false);
     render();
     if (S.phase === 'picks') showCard(); // back to the card you were on
@@ -436,11 +496,15 @@ function showCard() {
     if (c.method === 'empty_bin') {
       el.card.classList.add('compact');
       const just = S.totals.recycled;
-      el.cWhat.textContent = m.what + (just ? ` It also removes the ${fmt(just)} of extra copies just moved there.` : '') + ' This can’t be undone.';
+      el.cWhat.textContent = just
+        ? `It now holds the ${fmt(just)} you just cleaned, plus anything that was there before. Empty it to get the space back. This can’t be undone.`
+        : m.what + ' This can’t be undone.';
+      el.cSkip.textContent = 'Keep for now';
       updateCardGo();
       // The bin may have changed since the scan, so show what it holds now.
       api.invoke('bin_size').then(([size, count]) => {
-        c.size = size; c.count = count;
+        c.size = size; c.count = count; S.bin = { size, count };
+        if (!count) { S.qi++; nextCard(); return; }
         el.cSize.textContent = `${fmt(size)} · ${count.toLocaleString()} items`; updateCardGo(); levels(); paintOrbs();
       }).catch(() => {});
       return;
@@ -478,6 +542,10 @@ function updateCardGo() {
   el.cGo.disabled = n === 0;
 }
 async function nextCard() {
+  // The bin may have been empty at scan time and filled during this clean: offer it at the end.
+  if (S.qi >= S.queue.length && !S.queue.includes('recycle_bin') && !S.cleaned.has('recycle_bin') && S.bin?.count > 0) {
+    const c = cat('recycle_bin'); if (c) { c.size = S.bin.size; c.count = S.bin.count; S.queue.push('recycle_bin'); }
+  }
   if (S.qi >= S.queue.length) { closeCard(); setPhase('done'); stage.flash(); if (S.totals.cleaned) celebrate([...S.cleaned], true); return; }
   setPhase('picks'); showCard();
 }
@@ -504,7 +572,7 @@ function openReview() {
 }
 
 // ---------- tools: Apps, Startup, Virus check ----------
-const TOOL = { apps: openApps, startup: openStartup, virus: openVirus, auto: openAuto };
+const TOOL = { apps: openApps, startup: openStartup, virus: openVirus, auto: openAuto, settings: openSettings };
 document.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => {
   const k = b.dataset.tool;
   if (S.tool === k) { closeCard(); return; }
@@ -714,6 +782,35 @@ async function runAutoNow() {
   if (S.tool === 'auto') drawAuto();
 }
 
+// ---------- settings: start with Windows, desktop shortcut, taskbar pin ----------
+const ST = { s: null, msg: '', busy: '', welcome: false };
+async function openSettings() {
+  await flip(() => {
+    cardHead('settings', '#ADB5BD', ST.welcome ? 'Make it one click away' : 'Settings', ST.welcome ? 'Two quick choices' : 'How Spare Room opens');
+    el.cWhat.textContent = ST.welcome ? 'Keep Spare Room close at hand. You can change these any time from the gear at the top.' : 'Keep Spare Room close at hand.';
+    el.cSkip.hidden = true; el.cGo.textContent = 'Done';
+  });
+  ST.s = await api.invoke('settings_get').catch(() => null); ST.msg = '';
+  if (S.tool === 'settings') drawSettings();
+}
+function drawSettings() {
+  const s = ST.s || { available: false }, av = s.available;
+  const row = (k, ic, title, on, onText) => `<button type="button" class="bigsw ${on ? 'on' : ''}" data-k="${k}" ${av && !ST.busy ? '' : 'disabled'}><span class="lead">${icon(ic, 20, 1.8)}</span><span><b>${title}</b><small>${ST.busy === k ? 'One moment…' : on ? onText : 'Off'}</small></span><i class="sw ${on ? 'on' : ''}"><i></i></i></button>`;
+  const b = document.createElement('div'); b.className = 'auto settings';
+  b.innerHTML = row('startup', 'power', 'Start Spare Room with Windows', s.run_at_startup, 'On · it opens in the taskbar each time you sign in')
+    + row('desktop', 'monitor-up', 'Desktop shortcut', s.desktop_shortcut, 'On · Spare Room is on your desktop')
+    + `<div class="pinhow"><span class="lead">${icon('pin', 20, 1.8)}</span><span><b>Pin to the taskbar</b><small>Windows keeps this one for you to do: while Spare Room is open, right-click its icon in the taskbar, then choose <em>Pin to taskbar</em>.</small></span></div>`
+    + (av ? '' : '<p class="never">The Microsoft Store version can’t change these. Windows manages them for Store apps.</p>');
+  el.cBody.innerHTML = ''; el.cBody.appendChild(b);
+  b.querySelectorAll('[data-k]').forEach((r) => r.onclick = async () => {
+    const k = r.dataset.k, on = !(k === 'startup' ? s.run_at_startup : s.desktop_shortcut);
+    ST.busy = k; drawSettings();
+    try { ST.s = await api.invoke('settings_set', { what: k, on }); ST.msg = ''; } catch (e) { ST.msg = 'Windows said no: ' + e; }
+    ST.busy = ''; if (S.tool === 'settings') drawSettings();
+  });
+  el.cNote.textContent = ST.msg;
+}
+
 // ---------- buttons ----------
 el.cSkip.onclick = () => {
   if (stripResolve) return endStrip(false);
@@ -726,6 +823,7 @@ el.cGo.onclick = async () => {
   if (cardMode === 'apps') { if (S.info?.packaged) api.invoke('open_windows_page', { uri: 'ms-settings:appsfeatures' }); else uninstallQueue(); return; }
   if (cardMode === 'startup') { api.invoke('open_windows_page', { uri: 'ms-settings:startupapps' }); return; }
   if (cardMode === 'auto') { saveAuto(); return; }
+  if (cardMode === 'settings') { closeCard(); render(); return; }
   if (cardMode === 'virus') { if (V.state === 'result' && V.res?.outcome !== 'clean') api.invoke('open_windows_page', { uri: 'windowsdefender:' }); else runVirus(); return; }
   const c = cat(S.queue[S.qi]);
   const paths = c.method === 'empty_bin' ? [] : [...(S.ticks.get(c.id) || [])];
@@ -733,7 +831,7 @@ el.cGo.onclick = async () => {
   closeCard();
   const before = S.totals.recycled;
   await clean([{ category: c.id, paths, bytes }], [c.id], bytes);
-  if (c.method === 'empty_bin') { S.totals.cleaned -= before; S.totals.recycled = 0; S.cleaned.add(c.id); } // already counted when they were moved
+  if (c.method === 'empty_bin') { S.totals.cleaned -= Math.min(before, S.totals.cleaned); S.totals.recycled = 0; S.cleaned.add(c.id); } // already counted when they were moved
   else if (paths.length === c.items.length) S.cleaned.add(c.id);
   else { // keep the unticked ones for next time
     c.items = c.items.filter((i) => !paths.includes(i.path)); c.size = c.items.reduce((a, i) => a + i.size, 0); c.count = c.items.length;
@@ -743,8 +841,20 @@ el.cGo.onclick = async () => {
 };
 async function relaunch() { const ok = await api.invoke('relaunch_admin'); if (!ok) el.sub.textContent = 'Admin restart was cancelled'; }
 el.admin.onclick = () => { if (!S.info?.is_admin) relaunch(); };
-el.alt.onclick = () => { if (S.phase === 'safe') openReview(); };
+el.alt.onclick = async () => {
+  if (S.phase === 'scanning') { api.invoke('scan_skip'); el.alt.hidden = true; return; }
+  if (S.phase === 'safe') return openReview();
+  if (S.phase === 'done' && S.bin?.count > 0) { // empty the bin from the Done screen
+    const c = cat('recycle_bin'), before = S.totals.recycled, size = S.bin.size;
+    if (c) { c.size = size; c.count = S.bin.count; }
+    el.alt.hidden = true;
+    await clean([{ category: 'recycle_bin', paths: [], bytes: size }], ['recycle_bin'], size);
+    S.totals.cleaned -= Math.min(before, S.totals.cleaned); S.totals.recycled = 0; S.cleaned.add('recycle_bin');
+    setPhase('done'); celebrate(['recycle_bin'], true);
+  }
+};
 el.go.onclick = () => {
+  if (S.phase === 'scanning') { S.stopping = true; api.invoke('scan_stop'); render(); return; }
   if (S.tool) closeCard();
   if (S.phase === 'idle' || S.phase === 'done') scan();
   else if (S.phase === 'found') toSafe();
@@ -752,4 +862,10 @@ el.go.onclick = () => {
 };
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cardMode !== 'pick') { closeCard(); render(); } });
 
-(async () => { S.info = await api.invoke('system_info'); buildOrbs(); render(); requestAnimationFrame(() => requestAnimationFrame(placeStage)); })();
+window.__jar = () => stage.jar(); // used by the layout tests
+(async () => {
+  S.info = await api.invoke('system_info'); buildOrbs(); render(); requestAnimationFrame(() => requestAnimationFrame(placeStage));
+  // First time only: offer the desktop shortcut and starting with Windows.
+  const st = await api.invoke('settings_get').catch(() => null);
+  if (st?.first_run && st.available && !S.tool) { ST.welcome = true; S.tool = 'settings'; cardMode = 'settings'; render(); openSettings(); }
+})();

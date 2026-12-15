@@ -1,6 +1,6 @@
 {
   "productName": "Spare Room",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "identifier": "com.jsingh.spareroom",
   "build": {
     "frontendDist": "../ui"
@@ -12,9 +12,9 @@
         "label": "main",
         "title": "Spare Room",
         "width": 1180,
-        "height": 760,
-        "minWidth": 900,
-        "minHeight": 620,
+        "height": 740,
+        "minWidth": 960,
+        "minHeight": 500,
         "center": true,
         "theme": "Dark",
         "backgroundColor": "#040506",

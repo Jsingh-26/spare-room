@@ -26,8 +26,8 @@ Needs Windows 10 or 11 with the Microsoft Edge WebView2 Runtime, which Windows 1
 | Browser cache | Chrome, Edge, Brave, Vivaldi and Firefox caches (not logins, history or bookmarks) | Deleted for good | No |
 | Crash reports | Your crash dumps and Windows error reports | Deleted for good | No |
 | Duplicates | Exact copies (by content hash) in Downloads, Documents, Desktop, Pictures, Videos, Music. One copy always stays: the one outside Downloads and Desktop first, then the oldest | Recycle Bin, pre-ticked | No |
-| Empty folders | Empty folders in Downloads, Documents, Desktop | Recycle Bin, pre-ticked | No |
-| Recycle Bin | Empties it. Asked first among your picks, so files you clean after it stay restorable; the card says if it also holds extra copies moved there a moment ago | Deleted for good, your choice | No |
+| Empty folders | Empty folders in Downloads, Documents, Desktop | Removed directly (only if still empty; nothing in them to restore), pre-ticked | No |
+| Recycle Bin | Empties it, on every drive, then checks it really is empty. Asked last among your picks, so its card shows the true total, including what you just cleaned. Keep it for now and the Done screen offers to empty it later | Deleted for good, your choice | No |
 | Old downloads | Files in Downloads unchanged for 90 days | Recycle Bin, you tick each file | No |
 | Large files | Files over 1 GB in your user folder (outside AppData) | Recycle Bin, you tick each file | No |
 | Installers | .exe/.msi setup files in Downloads older than 14 days | Recycle Bin, you tick each file | No |
@@ -49,6 +49,18 @@ Files that are in use (for example, a cache while the browser is open) are skipp
 ## Auto clean
 
 Pick any of temp files, browser cache, crash reports and empty folders, and how often (every day, every Sunday, or the 1st of every month, at the hour you choose). Spare Room adds a task to Windows Task Scheduler for your account only, with no admin rights. The task starts Spare Room with `--auto-clean`: it cleans just those items with no window and quits. It runs only while you're signed in, catches up the next time it can if the PC was off, and never wakes the PC. Downloads, large files, installers, duplicates and the Recycle Bin are never cleaned automatically. Switch it off in Auto clean, which removes the task. Settings and the last result live in `%LOCALAPPDATA%\SpareRoom`.
+
+## Settings
+
+The gear at the top (and the first time you open the app):
+
+- **Start Spare Room with Windows.** Adds Spare Room to your own sign-in list (`HKCU\...\Run`, no admin rights). It opens in the taskbar, out of the way. Switch it off here or in the Startup tool.
+- **Desktop shortcut.** Adds or removes "Spare Room" on your desktop. The installer also offers one on its last page.
+- **Pin to the taskbar.** Windows lets only you do this: while Spare Room is open, right-click its icon in the taskbar and choose Pin to taskbar.
+
+## Tests
+
+`tests/core` runs the real scan and clean code against a fake home folder (Linux stands in a folder for the Recycle Bin): every category is scanned, cleaned the way the screens do it, and scanned again, which must find nothing. It also checks that a file in use is counted against its own category, that a path the scan didn't find is refused, and that admin-only folders are left alone without admin. Run `cargo test` in `tests/core`.
 
 ## How it stays offline
 

@@ -107,32 +107,37 @@ export const GLYPH = {
   user_temp: 'scrap', browser_cache: 'tab', crash_dumps: 'bug', duplicates: 'twins', empty_folders: 'folder',
   windows_temp: 'cog', update_cache: 'packet', recycle_bin: 'crumple', old_downloads: 'docdown', large_files: 'block', old_installers: 'box',
 };
-// How each kind moves: size, spin speed, how high it arcs, and travel time.
+// How each kind moves: size, spin speed, how high it arcs, and travel time (seconds).
+// Sizes are big on purpose: each section's shape should be easy to tell apart as it flies.
 const MOVE = {
-  scrap: { s: 13, spin: 7, lift: 1.0, life: 1.0, flutter: 10 }, tab: { s: 13, spin: 2, lift: 1.0, life: 0.95 },
-  bug: { s: 13, spin: 0, lift: 0.8, life: 1.15, face: true, wiggle: 8 }, twins: { s: 14, spin: 3, lift: 1.0, life: 1.0 },
-  folder: { s: 14, spin: 2.5, lift: 1.05, life: 1.05 }, cog: { s: 13, spin: 12, lift: 0.9, life: 0.95 },
-  packet: { s: 12, spin: 0, lift: 1.1, life: 0.9 }, crumple: { s: 13, spin: 9, lift: 1.0, life: 1.0 },
-  docdown: { s: 14, spin: 2, lift: 1.0, life: 1.0 }, block: { s: 18, spin: 1, lift: 0.7, life: 1.25 },
-  box: { s: 15, spin: 2.5, lift: 0.9, life: 1.1 },
+  scrap: { s: 30, spin: 3, lift: 1.0, life: 1.7, flutter: 6 }, tab: { s: 30, spin: 0.8, lift: 1.0, life: 1.6 },
+  bug: { s: 30, spin: 0, lift: 0.8, life: 1.9, face: true, wiggle: 6 }, twins: { s: 32, spin: 1.2, lift: 1.0, life: 1.7 },
+  folder: { s: 32, spin: 1, lift: 1.05, life: 1.7 }, cog: { s: 30, spin: 5, lift: 0.9, life: 1.6 },
+  packet: { s: 28, spin: 0, lift: 1.1, life: 1.5 }, crumple: { s: 30, spin: 4, lift: 1.0, life: 1.7 },
+  docdown: { s: 32, spin: 0.8, lift: 1.0, life: 1.7 }, block: { s: 36, spin: 0.4, lift: 0.7, life: 2.0 },
+  box: { s: 34, spin: 1, lift: 0.9, life: 1.8 },
 };
 
 export function createFx(canvas, onLand) {
   const ctx = canvas.getContext('2d');
   let items = [], conf = [];
-  const resize = () => { const r = window.devicePixelRatio || 1; canvas.width = innerWidth * r; canvas.height = innerHeight * r; ctx.setTransform(r, 0, 0, r, 0, 0); };
+  const resize = () => { const r = window.devicePixelRatio || 1; canvas.width = Math.round(innerWidth * r); canvas.height = Math.round(innerHeight * r); ctx.setTransform(r, 0, 0, r, 0, 0); };
   addEventListener('resize', resize); resize();
+  let ceil = 0; // nothing is drawn above this line (the header)
   let landed = 0;
   return {
     // One thing leaves a category icon and drops into the jar.
-    send(cat, color, from, jar) {
+    setCeiling(y) { ceil = y; },
+    send(cat, color, from, jar, scale = 1) {
       const kind = GLYPH[cat] || 'scrap', m = MOVE[kind];
-      const x1 = jar.cx + (Math.random() - 0.5) * jar.r * 1.1, y1 = jar.fillY - 3;
-      const rim = jar.top - 26 - Math.random() * 46 * m.lift;
+      const size = m.s * scale * (0.9 + Math.random() * 0.25);
+      const x1 = jar.cx + (Math.random() - 0.5) * jar.r * 1.0, y1 = jar.fillY - 3;
+      // The arc peaks just over the rim, never up into the header.
+      const rim = Math.max(ceil + size * 0.8 + 6, jar.top - 18 - Math.random() * 40 * m.lift);
       const cy = 2 * rim - (from.y + y1) / 2;
       const cx = (from.x + x1) / 2 + (Math.random() - 0.5) * 60;
       items.push({ kind, m, c: color, x0: from.x + (Math.random() - 0.5) * from.d * 0.4, y0: from.y + (Math.random() - 0.5) * from.d * 0.4, cx, cy, x1, y1, t: 0, life: m.life * (0.85 + Math.random() * 0.3),
-        s: m.s * 1.45 * (0.85 + Math.random() * 0.35), rot: Math.random() * TAU, j: Array.from({ length: 10 }, () => 0.72 + Math.random() * 0.32), rimY: jar.top });
+        s: size, rot: Math.random() * TAU, j: Array.from({ length: 10 }, () => 0.72 + Math.random() * 0.32), rimY: jar.top });
     },
     // Confetti from a point, in the given colours.
     confetti(x, y, colors, n = 120, power = 1) {
@@ -145,8 +150,11 @@ export function createFx(canvas, onLand) {
     },
     busy() { return items.length + conf.length > 0; },
     frame(dt) {
+      const r = window.devicePixelRatio || 1;
+      if (canvas.width !== Math.round(innerWidth * r) || canvas.height !== Math.round(innerHeight * r)) resize(); // e.g. Windows scaling changed
       ctx.clearRect(0, 0, innerWidth, innerHeight);
       if (!items.length && !conf.length) return;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, ceil, innerWidth, innerHeight - ceil); ctx.clip();
       items = items.filter((p) => {
         p.t += dt; const f = p.t / p.life;
         if (f >= 1) { if (++landed % 3 === 0) onLand && onLand(p.c); return false; }
@@ -158,9 +166,10 @@ export function createFx(canvas, onLand) {
         let ang = p.rot + p.t * p.m.spin;
         if (p.m.face) { const dx = 2 * u * (p.cx - p.x0) + 2 * e * (p.x1 - p.cx), dy = 2 * u * (p.cy - p.y0) + 2 * e * (p.y1 - p.cy); ang = Math.atan2(dy, dx) + Math.PI / 2; }
         const inside = y > p.rimY && f > 0.5; // through the glass: a little dimmer
-        const sc = f < 0.12 ? f / 0.12 : f > 0.9 ? Math.max(0.3, 1 - (f - 0.9) * 7) : 1;
-        ctx.save(); ctx.globalAlpha = inside ? 0.72 : 1; ctx.translate(x, y); ctx.rotate(ang); ctx.scale(sc, sc);
-        ctx.shadowColor = p.c; ctx.shadowBlur = 8;
+        const sc = f < 0.1 ? 0.4 + 6 * f : f > 0.86 ? Math.max(0.35, 1 - (f - 0.86) * 4.5) : 1;
+        ctx.save(); ctx.globalAlpha = inside ? 0.8 : 1; ctx.translate(x, y); ctx.rotate(ang); ctx.scale(sc, sc);
+        // A soft dark halo behind each shape, so it reads against the jar and the floor.
+        ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 3;
         DRAW[p.kind](ctx, p.s, p.c, p);
         ctx.restore();
         return true;
@@ -175,6 +184,7 @@ export function createFx(canvas, onLand) {
         ctx.restore();
         return true;
       });
+      ctx.restore();
     },
   };
 }

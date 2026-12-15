@@ -6,7 +6,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use walkdir::WalkDir;
 
 /// How a category is cleaned.
@@ -19,6 +21,9 @@ pub enum Method {
     Delete,
     /// Empties the Recycle Bin.
     EmptyBin,
+    /// Removes folders that hold nothing. Nothing to restore, so they skip the Recycle Bin
+    /// (otherwise every clean would put them there and the bin would never stay empty).
+    RemoveEmpty,
 }
 
 #[derive(Serialize, Clone)]
@@ -44,6 +49,68 @@ pub struct Category {
     /// Items for the UI. For non-review categories, only the biggest few (display only).
     pub items: Vec<Item>,
     pub truncated: bool,
+    /// The check was cut short: you skipped it, stopped the scan, or it hit its time or file limit.
+    /// What it found up to then is still real.
+    pub cut: Option<&'static str>,
+}
+
+// ---------- stopping, skipping and progress ----------
+// The scan checks these between files, so Stop and Skip work within a moment, even mid-folder.
+pub static STOP: AtomicBool = AtomicBool::new(false);
+pub static SKIP: AtomicBool = AtomicBool::new(false);
+/// Files looked at, and bytes compared, in the section being checked now (for the progress line).
+pub static FILES: AtomicU64 = AtomicU64::new(0);
+pub static HASHED: AtomicU64 = AtomicU64::new(0);
+pub static CURRENT: Mutex<&'static str> = Mutex::new("");
+static LIMIT_HIT: Mutex<Option<&'static str>> = Mutex::new(None);
+static DEADLINE: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Most files any one check walks through, and how long the duplicate check may take.
+pub const MAX_FILES: u64 = 400_000;
+pub const DUP_SECONDS: u64 = 75;
+
+fn dup_seconds() -> u64 {
+    // Tests can shorten the limit; the app always uses DUP_SECONDS.
+    std::env::var("SPARE_ROOM_DUP_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(DUP_SECONDS)
+}
+fn halted() -> bool {
+    if STOP.load(Relaxed) || SKIP.load(Relaxed) { return true; }
+    if let Some(d) = *DEADLINE.lock().unwrap() {
+        if Instant::now() > d { limit("time"); return true; }
+    }
+    false
+}
+fn limit(why: &'static str) {
+    let mut l = LIMIT_HIT.lock().unwrap();
+    if l.is_none() { *l = Some(why); }
+}
+fn begin(id: &'static str, seconds: Option<u64>) {
+    SKIP.store(false, Relaxed);
+    FILES.store(0, Relaxed);
+    HASHED.store(0, Relaxed);
+    *CURRENT.lock().unwrap() = id;
+    *LIMIT_HIT.lock().unwrap() = None;
+    *DEADLINE.lock().unwrap() = seconds.map(|s| Instant::now() + Duration::from_secs(s));
+}
+/// Starts a section unless the whole scan was stopped.
+fn go(id: &'static str, seconds: Option<u64>) -> bool {
+    if STOP.load(Relaxed) { return false; }
+    begin(id, seconds);
+    true
+}
+/// Why the section that just ran was cut short, if it was.
+fn cut_reason() -> Option<&'static str> {
+    *DEADLINE.lock().unwrap() = None;
+    if STOP.load(Relaxed) { return Some("stopped"); }
+    if SKIP.load(Relaxed) { return Some("skipped"); }
+    *LIMIT_HIT.lock().unwrap()
+}
+
+/// Folders no cleanup check needs to walk: app and code folders with many small files, and system folders.
+const SKIP_DIRS: &[&str] = &["node_modules", ".git", ".svn", ".hg", "$recycle.bin", "system volume information", "appdata", ".cache", "__pycache__", ".venv", "venv"];
+fn skip_dir(name: &std::ffi::OsStr) -> bool {
+    let n = name.to_string_lossy().to_ascii_lowercase();
+    SKIP_DIRS.contains(&n.as_str())
 }
 
 /// Full file list kept in the backend so cleaning only ever touches what the scan found.
@@ -81,14 +148,21 @@ fn walk(root: &Path, skip_dirs: &[PathBuf]) -> impl Iterator<Item = (PathBuf, fs
         .into_iter()
         .filter_entry(move |e| {
             if e.depth() == 0 { return true; }
+            if halted() { return false; }
             if skip.iter().any(|s| e.path() == s) { return false; }
+            if e.file_type().is_dir() && skip_dir(e.file_name()) { return false; }
             match e.metadata() {
                 Ok(m) => !sys::skip_attrs(&m),
                 Err(_) => false,
             }
         })
+        .take_while(|_| !halted())
         .filter_map(|e| e.ok())
         .filter(|e| e.file_type().is_file())
+        .take_while(|_| {
+            let n = FILES.fetch_add(1, Relaxed);
+            if n >= MAX_FILES { limit("files"); false } else { true }
+        })
         .filter_map(|e| e.metadata().ok().map(|m| (e.into_path(), m)))
 }
 
@@ -153,8 +227,13 @@ fn duplicates(roots: &[PathBuf]) -> Vec<(PathBuf, u64, PathBuf)> {
             if m.len() >= DUP_MIN { by_size.entry(m.len()).or_default().push((p, mtime(&m))); }
         }
     }
+    // Only files with the same size can be copies. Check the groups that could free the most first,
+    // so if time runs out the biggest wins are already found.
+    let mut groups: Vec<(u64, Vec<(PathBuf, SystemTime)>)> = by_size.into_iter().filter(|(_, f)| f.len() > 1).collect();
+    groups.sort_by_key(|(size, f)| std::cmp::Reverse(size.saturating_mul(f.len() as u64 - 1)));
     let mut out = Vec::new();
-    for (size, files) in by_size.into_iter().filter(|(_, f)| f.len() > 1) {
+    for (size, files) in groups {
+        if halted() { break; }
         // Quick pass on the first 64 KB, then a full hash for files that still match.
         let mut by_head: HashMap<[u8; 32], Vec<(PathBuf, SystemTime)>> = HashMap::new();
         for (p, t) in files {
@@ -188,8 +267,10 @@ fn hash_file(p: &Path, limit: Option<u64>) -> Option<[u8; 32]> {
     let mut r: Box<dyn Read> = match limit { Some(n) => Box::new(f.take(n)), None => Box::new(f) };
     let mut buf = vec![0u8; 1 << 16];
     loop {
+        if halted() { return None; }
         let n = r.read(&mut buf).ok()?;
         if n == 0 { break; }
+        HASHED.fetch_add(n as u64, Relaxed);
         h.update(&buf[..n]);
     }
     Some(*h.finalize().as_bytes())
@@ -198,7 +279,11 @@ fn hash_file(p: &Path, limit: Option<u64>) -> Option<[u8; 32]> {
 fn empty_folders(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for r in roots.iter().filter(|r| r.exists()) {
-        for e in WalkDir::new(r).follow_links(false).min_depth(1).into_iter().filter_map(|e| e.ok()) {
+        let it = WalkDir::new(r).follow_links(false).min_depth(1).into_iter()
+            .filter_entry(|e| !(e.file_type().is_dir() && skip_dir(e.file_name())));
+        for e in it.filter_map(|e| e.ok()) {
+            if halted() { break; }
+            if FILES.fetch_add(1, Relaxed) >= MAX_FILES { limit("files"); break; }
             if !e.file_type().is_dir() { continue; }
             if let Ok(m) = e.metadata() { if sys::skip_attrs(&m) { continue; } }
             if is_empty_tree(e.path()) {
@@ -250,7 +335,7 @@ fn add(
             note: notes.get(p).cloned(),
         })
         .collect::<Vec<_>>();
-    let c = Category { id, size, count: files.len() as u64, method, needs_admin, review, truncated: files.len() > items.len(), items };
+    let c = Category { id, size, count: files.len() as u64, method, needs_admin, review, truncated: files.len() > items.len(), items, cut: cut_reason() };
     progress(&c);
     cats.push(c);
     found.insert(id, Found { method, needs_admin, review, files, roots });
@@ -270,21 +355,21 @@ pub fn scan_some(want: impl Fn(&str) -> bool, mut progress: impl FnMut(&Category
     let win = sys::windows_dir();
 
     // 1. Your temp files
-    if want("user_temp") {
+    if want("user_temp") && go("user_temp", None) {
         let tmp = vec![std::env::temp_dir()];
         let f = collect(tmp.clone(), |_, m| older_than(m, Duration::from_secs(TEMP_HOURS * 3600)));
         add(&mut progress, "user_temp", Method::Delete, false, false, tmp, f, HashMap::new(), &mut cats, &mut found);
     }
 
     // 2. Browser caches
-    if want("browser_cache") {
+    if want("browser_cache") && go("browser_cache", None) {
         let roots = browser_cache_roots();
         let f = collect(roots.clone(), |_, _| true);
         add(&mut progress, "browser_cache", Method::Delete, false, false, roots, f, HashMap::new(), &mut cats, &mut found);
     }
 
     // 3. Crash dumps and error reports (yours)
-    if want("crash_dumps") {
+    if want("crash_dumps") && go("crash_dumps", None) {
         let roots: Vec<PathBuf> = la.iter().flat_map(|l| [l.join("CrashDumps"), l.join("Microsoft\\Windows\\WER\\ReportArchive"), l.join("Microsoft\\Windows\\WER\\ReportQueue")]).collect();
         let f = collect(roots.clone(), |_, _| true);
         add(&mut progress, "crash_dumps", Method::Delete, false, false, roots, f, HashMap::new(), &mut cats, &mut found);
@@ -292,19 +377,19 @@ pub fn scan_some(want: impl Fn(&str) -> bool, mut progress: impl FnMut(&Category
 
     // 4. Old downloads (not installers)
     let roots: Vec<PathBuf> = downloads.iter().cloned().collect();
-    if want("old_downloads") {
+    if want("old_downloads") && go("old_downloads", None) {
         let f = collect(roots.clone(), |p, m| !is_installer(p) && older_than(m, Duration::from_secs(DOWNLOAD_DAYS * 86400)));
         add(&mut progress, "old_downloads", Method::Recycle, false, true, roots.clone(), f, HashMap::new(), &mut cats, &mut found);
     }
 
     // 5. Old installers in Downloads
-    if want("old_installers") {
+    if want("old_installers") && go("old_installers", None) {
         let f = collect(roots.clone(), |p, m| is_installer(p) && older_than(m, Duration::from_secs(INSTALLER_DAYS * 86400)));
         add(&mut progress, "old_installers", Method::Recycle, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
     }
 
     // 6. Duplicate files in your folders
-    if want("duplicates") {
+    if want("duplicates") && go("duplicates", Some(dup_seconds())) {
         let uf = user_folders();
         let d = duplicates(&uf);
         let notes: HashMap<PathBuf, String> = d.iter().map(|(p, _, o)| (p.clone(), o.to_string_lossy().to_string())).collect();
@@ -313,7 +398,7 @@ pub fn scan_some(want: impl Fn(&str) -> bool, mut progress: impl FnMut(&Category
     }
 
     // 7. Large files (1 GB+) anywhere in your profile except AppData
-    if want("large_files") {
+    if want("large_files") && go("large_files", None) {
         let home = dirs::home_dir();
         let roots: Vec<PathBuf> = home.iter().cloned().collect();
         let skip: Vec<PathBuf> = home.iter().map(|h| h.join("AppData")).collect();
@@ -325,16 +410,16 @@ pub fn scan_some(want: impl Fn(&str) -> bool, mut progress: impl FnMut(&Category
     }
 
     // 8. Empty folders
-    if want("empty_folders") {
+    if want("empty_folders") && go("empty_folders", None) {
         let roots: Vec<PathBuf> = [dirs::download_dir(), dirs::document_dir(), dirs::desktop_dir()].into_iter().flatten().collect();
         let f = empty_folders(&roots).into_iter().map(|p| (p, 0)).collect();
-        add(&mut progress, "empty_folders", Method::Recycle, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
+        add(&mut progress, "empty_folders", Method::RemoveEmpty, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
     }
 
     // 9. Recycle Bin
-    if want("recycle_bin") {
+    if want("recycle_bin") && go("recycle_bin", None) {
         let (bin_size, bin_count) = sys::recycle_bin_size();
-        let c = Category { id: "recycle_bin", size: bin_size, count: bin_count, method: Method::EmptyBin, needs_admin: false, review: false, items: vec![], truncated: false };
+        let c = Category { id: "recycle_bin", size: bin_size, count: bin_count, method: Method::EmptyBin, needs_admin: false, review: false, items: vec![], truncated: false, cut: None };
         progress(&c);
         cats.push(c);
         found.insert("recycle_bin", Found { method: Method::EmptyBin, needs_admin: false, review: false, files: vec![], roots: vec![] });
@@ -346,14 +431,14 @@ pub fn scan_some(want: impl Fn(&str) -> bool, mut progress: impl FnMut(&Category
     }
 
     // 10. Windows temp (admin)
-    if want("windows_temp") {
+    if want("windows_temp") && go("windows_temp", None) {
         let roots = vec![win.join("Temp")];
         let f = collect(roots.clone(), |_, m| older_than(m, Duration::from_secs(TEMP_HOURS * 3600)));
         add(&mut progress, "windows_temp", Method::Delete, true, false, roots, f, HashMap::new(), &mut cats, &mut found);
     }
 
     // 11. Windows Update download cache (admin)
-    if want("update_cache") {
+    if want("update_cache") && go("update_cache", None) {
         let roots = vec![win.join("SoftwareDistribution\\Download")];
         let f = collect(roots.clone(), |_, _| true);
         add(&mut progress, "update_cache", Method::Delete, true, false, roots, f, HashMap::new(), &mut cats, &mut found);

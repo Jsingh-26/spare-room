@@ -1,0 +1,21 @@
+[package]
+name = "spare-room-core-tests"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Runs the real scan and clean code (the same files the app is built from) against a fake
+# home folder, so every category can be checked: scan, clean, scan again.
+# Off Windows a plain folder stands in for the Recycle Bin.
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2"
+blake3 = { version = "1", features = ["pure"] }
+dirs = "6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx", "Win32_System_Threading", "Win32_System_Registry"] }
+
+[workspace]
