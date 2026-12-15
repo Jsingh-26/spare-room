@@ -22,3 +22,9 @@ Four steps, shown as a small step bar at the top: Scan, Safe clean, Your picks, 
 ## Icons beside the jar (1.2.0)
 
 The circling icons are gone. Each category has a fixed place and its own colour: the safe ones on the left of the jar, the ones you decide on the right. Grey means nothing found (or not scanned yet); a coloured icon grows with how much it holds. While cleaning, each icon shrinks and streams coloured particles into the jar, with a countdown of what's left, for at least three seconds so the change is visible. The header has three tools: Apps, Startup and Virus check, each a card with an Explorer-style sortable list.
+
+## 1.3.0
+
+- Start screen: the scan waits for the big Start cleaning button; small round buttons below it open Apps, Startup, Virus check and Auto clean.
+- Each category sends its own shapes into the jar while cleaning: temp scraps with a clock, mini browser windows, scuttling bugs, twin pages, flapping folders, cogs, update packets, crumpled paper, pages with a download arrow, heavy GB blocks, taped boxes. The jar's fill takes the colour of what is pouring in and glows as things land.
+- Confetti in the category colours when each section finishes, and a bigger burst on the Done screen.

@@ -5,6 +5,7 @@
 import { createStage } from './scene.js';
 import { icon } from './icons.js';
 import { mockApi } from './mock.js';
+import { createFx } from './fx.js';
 
 const T = window.__TAURI__;
 const api = T ? { invoke: T.core.invoke, listen: T.event.listen } : mockApi(); // plain browser: sample data
@@ -35,7 +36,7 @@ const METHOD = {
 
 const $ = (id) => document.getElementById(id);
 const el = {
-  body: document.body, steps: $('steps'), admin: $('admin'), tools: $('tools'), orbs: $('orbs'), tip: $('tip'), badge: $('badge'), fx: $('fx'),
+  body: document.body, steps: $('steps'), admin: $('admin'), tools: $('tools'), quick: $('quick'), orbs: $('orbs'), tip: $('tip'), badge: $('badge'), fx: $('fx'),
   head: $('headline'), kicker: $('kicker'), big: $('big'), sub: $('sub'), go: $('go'), alt: $('alt'),
   wrap: $('cardwrap'), card: $('card'), cIcon: $('c-icon'), cName: $('c-name'), cSize: $('c-size'), cStep: $('c-step'),
   cWhat: $('c-what'), cMethod: $('c-method'), cBody: $('c-body'), cNote: $('c-note'), cSkip: $('c-skip'), cGo: $('c-go'),
@@ -128,7 +129,8 @@ function layoutOrbs(t) {
   const j = stage.jar(); if (!j || !isFinite(j.cx)) return;
   const carded = el.body.classList.contains('carded');
   const left = LEFT.filter((id) => orbs.has(id)), right = PICK_ORDER.filter((id) => orbs.has(id));
-  const y0 = Math.max(92, j.top - 6), y1 = Math.min(innerHeight - 170, j.bottom + 120);
+  const roomy = !carded && (S.phase === 'idle' || S.phase === 'done');
+  const y0 = Math.max(92, j.top - 6), y1 = roomy ? Math.min(innerHeight - 330, j.bottom + 10) : Math.min(innerHeight - 170, j.bottom + 120);
   const place = (list, side, cols) => {
     const n = list.length, step = (y1 - y0) / n;
     list.forEach((id, k) => {
@@ -146,7 +148,7 @@ let lastT = 0;
 stage.onFrame = (dt) => {
   const t = (lastT += dt);
   layoutOrbs(t);
-  const k = el.body.classList.contains('carded') ? 0.74 : 1; // smaller while a card is open
+  const k = el.body.classList.contains('carded') ? 0.74 : (S.phase === 'idle' || S.phase === 'done') ? 0.8 : 1; // smaller while a card is open
   for (const [, o] of orbs) {
     let target = o.dTo * k;
     if (o.cleaning) target = (o.from + (o.to * k - o.from) * o.shrink);
@@ -158,34 +160,29 @@ stage.onFrame = (dt) => {
   if (S.phase === 'cleaning' && cleanAnim) tickClean();
 };
 
-// ---------- cleaning: icons shrink and their contents stream into the jar ----------
-const fx = el.fx.getContext('2d');
-let parts = [];
-function fxResize() { const r = window.devicePixelRatio || 1; el.fx.width = innerWidth * r; el.fx.height = innerHeight * r; fx.setTransform(r, 0, 0, r, 0, 0); }
-addEventListener('resize', fxResize); fxResize();
+// ---------- cleaning: icons shrink while their contents travel into the jar ----------
+const fx = createFx(el.fx, () => stage.pulse());
+let spawnAcc = 0;
 function fxFrame(dt) {
   if (S.phase === 'cleaning' && cleanAnim) {
-    const j = stage.jar();
-    for (const id of cleanAnim.ids) {
-      const o = orbs.get(id); if (!o || o.shrink >= 1) continue;
-      const n = Math.floor(dt * 160 + Math.random());
-      for (let i = 0; i < n; i++) {
-        const a = Math.random() * Math.PI * 2, rr = Math.random() * o.d * 0.35;
-        parts.push({ x0: o.x + Math.cos(a) * rr, y0: o.y + Math.sin(a) * rr, x1: j.cx + (Math.random() - 0.5) * j.r * 1.2, y1: j.fillY - 4, c: CATS[id].color, t: 0, life: 0.7 + Math.random() * 0.4, s: 2 + Math.random() * 2.6, lift: 60 + Math.random() * 90 });
-      }
+    const j = stage.jar(), live = cleanAnim.ids.filter((id) => (orbs.get(id)?.shrink ?? 1) < 1 && has(cat(id)));
+    spawnAcc += dt * 13 * live.length;
+    while (spawnAcc >= 1 && live.length) {
+      spawnAcc -= 1;
+      const id = live[Math.floor(Math.random() * live.length)], o = orbs.get(id);
+      fx.send(id, CATS[id].color, { x: o.x, y: o.y, d: o.d }, j);
     }
+    // The jar takes the colour of what is pouring in, one category after another.
+    const k = Math.floor(performance.now() / 900) % Math.max(1, live.length);
+    stage.tint(live.length ? CATS[live[k]].color : CATS[cleanAnim.ids[0]]?.color);
   }
-  fx.clearRect(0, 0, innerWidth, innerHeight);
-  if (!parts.length) return;
-  fx.globalCompositeOperation = 'lighter';
-  parts = parts.filter((p) => (p.t += dt) < p.life);
-  for (const p of parts) {
-    const f = p.t / p.life, e = f * f * (3 - 2 * f);
-    const x = p.x0 + (p.x1 - p.x0) * e, y = p.y0 + (p.y1 - p.y0) * e - Math.sin(Math.PI * e) * p.lift;
-    fx.globalAlpha = Math.min(1, (1 - f) * 2.2);
-    fx.fillStyle = p.c; fx.beginPath(); fx.arc(x, y, p.s * (1 - 0.5 * f), 0, Math.PI * 2); fx.fill();
-  }
-  fx.globalAlpha = 1; fx.globalCompositeOperation = 'source-over';
+  fx.frame(dt);
+}
+function celebrate(ids, big) {
+  const j = stage.jar(), colors = ids.map((id) => CATS[id]?.color).filter(Boolean);
+  const all = colors.length ? colors : ['#7EE3B9', '#FFD08A', '#9775FA', '#339AF0'];
+  fx.confetti(j.cx, j.top + 10, all.concat(['#ffffff']), big ? 220 : 130, big ? 1.15 : 0.95);
+  for (const id of ids) { const o = orbs.get(id); if (o) fx.confetti(o.x, o.y, [CATS[id].color, '#ffffff'], 26, 0.55); }
 }
 let cleanAnim = null;
 const MIN_CLEAN_MS = 3200;
@@ -206,7 +203,7 @@ function showTip(b, text) { const r = b.querySelector('.ball').getBoundingClient
 function hideTip() { el.tip.classList.remove('show'); }
 
 // ---------- one function draws each phase ----------
-function setPhase(p) { S.phase = p; el.body.dataset.phase = p; render(); }
+function setPhase(p) { S.phase = p; el.body.dataset.phase = p; render(); placeStage(); }
 function head(kicker, big, sub, tone) {
   el.kicker.textContent = kicker; el.big.textContent = big; el.sub.textContent = sub;
   el.head.className = 'headline' + (tone ? ' ' + tone : '');
@@ -220,9 +217,10 @@ function render() {
     li.className = i === n ? 'now' : i < n ? 'past' : '';
   });
   el.alt.hidden = true; el.go.hidden = false; el.go.disabled = false; el.go.classList.remove('mint');
+  el.go.classList.toggle('big', S.phase === 'idle');
   if (S.phase === 'idle') {
     head(d ? `Drive ${d.letter}` : '', d ? fmt(d.free) : '–', 'free');
-    el.go.textContent = 'Scan';
+    el.go.innerHTML = icon('sparkles', 20, 2) + 'Start cleaning';
   } else if (S.phase === 'scanning') {
     head('Scanning', fmt(foundBytes()), S.scanning ? `${S.scanning}…` : 'Looking…', 'hot');
   } else if (S.phase === 'found') {
@@ -252,8 +250,11 @@ function render() {
 }
 function renderTools() {
   const pk = !!S.info?.packaged, busy = S.phase === 'scanning' || S.phase === 'cleaning';
-  const tb = (k, ic, label) => { const b = el.tools.querySelector(`[data-tool=${k}]`); b.innerHTML = icon(ic, 15, 2) + label; b.classList.toggle('now', S.tool === k); b.disabled = busy; };
-  tb('apps', 'layout-grid', 'Apps'); tb('startup', 'rocket', 'Startup'); tb('virus', 'shield-check', 'Virus check');
+  const tb = (k, ic, label) => {
+    const b = el.tools.querySelector(`[data-tool=${k}]`); b.innerHTML = icon(ic, 15, 2) + `<span>${label}</span>`; b.title = label; b.classList.toggle('now', S.tool === k); b.disabled = busy;
+    const q = el.quick.querySelector(`[data-tool=${k}]`); q.innerHTML = `<i>${icon(ic, 22, 1.8)}</i><span>${label}</span>`; q.classList.toggle('now', S.tool === k);
+  };
+  tb('apps', 'layout-grid', 'Apps'); tb('startup', 'rocket', 'Startup'); tb('virus', 'shield-check', 'Virus check'); tb('auto', 'calendar-clock', 'Auto clean');
   el.admin.hidden = pk;
   const a = S.info?.is_admin;
   el.admin.classList.toggle('on', !!a);
@@ -321,7 +322,8 @@ async function clean(picks, ids, bytes) {
   for (const id of ids) { const o = orbs.get(id); if (o) o.cleaning = false; }
   cleanAnim = null;
   S.info = await api.invoke('system_info');
-  stage.burst();
+  stage.burst(); celebrate(ids);
+  setTimeout(() => stage.tint(null), 1500);
   return rep;
 }
 async function cleanSafe() {
@@ -345,7 +347,11 @@ function toPicks() {
 let cardMode = 'pick';
 function placeStage() {
   const j = stage.jar(), W = innerWidth;
-  if (!el.body.classList.contains('carded')) { stage.zoom(1); stage.shiftPx(0, j.ppu); el.body.style.setProperty('--dx', '0px'); return; }
+  if (!el.body.classList.contains('carded')) {
+    // The start and done screens have more below the jar, so the camera steps back and the jar sits higher.
+    const roomy = S.phase === 'idle' || S.phase === 'done';
+    stage.zoom(roomy ? 1.3 : 1, roomy ? -1.25 : 0); stage.shiftPx(0, j.ppu); el.body.style.setProperty('--dx', '0px'); return;
+  }
   const cw = el.wrap.getBoundingClientRect().width;
   // Step the camera back a little so the jar and its icons fit beside the card.
   const z = W - cw < 760 ? 1.3 : 1.12;
@@ -358,6 +364,7 @@ function placeStage() {
 addEventListener('resize', placeStage);
 function openCard() { el.wrap.setAttribute('aria-hidden', 'false'); el.body.classList.add('carded'); placeStage(); }
 function closeCard() {
+  if (S.phase !== 'cleaning') stage.tint(null);
   el.card.classList.remove('in'); el.wrap.setAttribute('aria-hidden', 'true'); el.body.classList.remove('carded'); placeStage();
   if (S.tool) {
     S.tool = null; if (stripResolve) endStrip(false);
@@ -420,6 +427,7 @@ function table(cols, rows, opts) {
 function showCard() {
   cardMode = 'pick';
   const id = S.queue[S.qi], c = cat(id), m = CATS[id];
+  stage.tint(m.color);
   flip(() => {
     cardHead(m.icon, m.color, m.name, c.method === 'empty_bin' ? `${fmt(c.size)} · ${c.count.toLocaleString()} items` : `${fmt(c.size)} · ${c.count.toLocaleString()} files`);
     el.cStep.textContent = `${S.qi + 1} of ${S.queue.length}`;
@@ -470,7 +478,7 @@ function updateCardGo() {
   el.cGo.disabled = n === 0;
 }
 async function nextCard() {
-  if (S.qi >= S.queue.length) { closeCard(); setPhase('done'); stage.flash(); return; }
+  if (S.qi >= S.queue.length) { closeCard(); setPhase('done'); stage.flash(); if (S.totals.cleaned) celebrate([...S.cleaned], true); return; }
   setPhase('picks'); showCard();
 }
 
@@ -496,8 +504,8 @@ function openReview() {
 }
 
 // ---------- tools: Apps, Startup, Virus check ----------
-const TOOL = { apps: openApps, startup: openStartup, virus: openVirus };
-el.tools.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => {
+const TOOL = { apps: openApps, startup: openStartup, virus: openVirus, auto: openAuto };
+document.querySelectorAll('[data-tool]').forEach((b) => b.onclick = () => {
   const k = b.dataset.tool;
   if (S.tool === k) { closeCard(); return; }
   clearTimeout(autoNext); el.badge.classList.remove('show');
@@ -648,6 +656,64 @@ async function runVirus() {
   if (S.tool === 'virus') drawVirus();
 }
 
+
+// Auto clean: the safe items you choose, cleaned on a schedule by Windows Task Scheduler.
+const AUTO_CATS = ['user_temp', 'browser_cache', 'crash_dumps', 'empty_folders'];
+const AU = { st: null, cfg: null, dirty: false, msg: '', running: false };
+async function openAuto() {
+  await flip(() => {
+    el.card.classList.add('wide');
+    cardHead('calendar-clock', '#9775FA', 'Auto clean', 'Cleans the safe items for you, on a schedule');
+    el.cWhat.textContent = 'Pick what to clean and how often. It runs only while you’re signed in, needs no admin rights, and you can switch it off here any time.';
+    el.cSkip.textContent = 'Close'; el.cGo.textContent = 'Save'; el.cGo.disabled = true;
+  });
+  AU.st = await api.invoke('schedule_get').catch(() => null);
+  AU.cfg = AU.st ? JSON.parse(JSON.stringify(AU.st.config)) : { enabled: false, cats: ['user_temp', 'browser_cache', 'crash_dumps'], every: 'week', hour: 13 };
+  AU.dirty = false; AU.msg = '';
+  if (S.tool === 'auto') drawAuto();
+}
+function hourLabel(h) { const d = new Date(2026, 0, 1, h); return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); }
+function drawAuto() {
+  const st = AU.st, c = AU.cfg, avail = st ? st.available : false;
+  const last = st?.last;
+  const when = { day: 'every day', week: 'every Sunday', month: 'on the 1st of every month' }[c.every];
+  el.cMethod.innerHTML = '';
+  const b = document.createElement('div'); b.className = 'auto';
+  b.innerHTML = `
+    <button type="button" class="bigsw ${c.enabled ? 'on' : ''}" ${avail ? '' : 'disabled'}><span><b>Clean automatically</b><small>${c.enabled ? `On · ${when} at ${hourLabel(c.hour)}` : 'Off'}</small></span><i class="sw ${c.enabled ? 'on' : ''}"><i></i></i></button>
+    <h4>What to clean</h4>
+    <div class="alist">${AUTO_CATS.map((id) => `<button type="button" class="arow" data-c="${id}"><span class="ck ${c.cats.includes(id) ? 'on' : ''}">${icon('check', 13, 3)}</span><i class="dot" style="--c:${CATS[id].color}"></i><span class="nm"><b>${CATS[id].name}</b><small>${CATS[id].what}</small></span></button>`).join('')}</div>
+    <p class="never">${icon('shield-check', 14, 2)}<span>Downloads, large files, installers, duplicates and the Recycle Bin are never cleaned automatically. Those always wait for you.</span></p>
+    <h4>How often</h4>
+    <div class="arow2"><div class="seg">${[['day', 'Every day'], ['week', 'Every week'], ['month', 'Every month']].map(([k, l]) => `<button type="button" data-e="${k}" class="${c.every === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <label class="at">at <select>${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === c.hour ? 'selected' : ''}>${hourLabel(h)}</option>`).join('')}</select></label></div>
+    <div class="lastrun"><span>${last ? `Last clean ${day(last.at)}, ${new Date(last.at * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} · ${fmt(last.freed + last.recycled)} cleaned${last.how === 'now' ? ' (run by you)' : ''}` : 'It hasn’t run yet.'}${st && c.enabled && !AU.dirty && !st.task_present ? ' · The Windows schedule is missing, press Save to add it again.' : ''}</span>
+      <button type="button" class="ghost runnow" ${AU.running || !c.cats.length ? 'disabled' : ''}>${icon('play', 14, 2)}${AU.running ? 'Cleaning…' : 'Run it now'}</button></div>
+    ${avail ? '' : '<p class="never">The Microsoft Store version can’t add scheduled tasks. The version from the website can.</p>'}`;
+  el.cBody.innerHTML = ''; el.cBody.appendChild(b);
+  b.querySelector('.bigsw').onclick = () => { c.enabled = !c.enabled; AU.dirty = true; drawAuto(); };
+  b.querySelectorAll('[data-c]').forEach((r) => r.onclick = () => { const id = r.dataset.c; c.cats = c.cats.includes(id) ? c.cats.filter((x) => x !== id) : [...c.cats, id]; AU.dirty = true; drawAuto(); });
+  b.querySelectorAll('[data-e]').forEach((r) => r.onclick = () => { c.every = r.dataset.e; AU.dirty = true; drawAuto(); });
+  b.querySelector('select').onchange = (e) => { c.hour = +e.target.value; AU.dirty = true; drawAuto(); };
+  b.querySelector('.runnow').onclick = runAutoNow;
+  el.cNote.textContent = AU.msg;
+  el.cGo.disabled = !AU.dirty || !avail || (c.enabled && !c.cats.length);
+  el.cGo.textContent = AU.dirty ? 'Save' : 'Saved';
+}
+async function saveAuto() {
+  try { AU.st = await api.invoke('schedule_set', { config: AU.cfg }); AU.cfg = JSON.parse(JSON.stringify(AU.st.config)); AU.dirty = false; AU.msg = AU.cfg.enabled ? 'Saved. Windows will run it on time.' : 'Saved. Auto clean is off.'; }
+  catch (e) { AU.msg = String(e); }
+  if (S.tool === 'auto') drawAuto();
+}
+async function runAutoNow() {
+  AU.running = true; drawAuto();
+  const ids = AUTO_CATS.filter((id) => AU.cfg.cats.includes(id));
+  const last = await api.invoke('schedule_run_now', { cats: ids }).catch((e) => { AU.msg = String(e); return null; });
+  AU.running = false;
+  if (last) { AU.st = { ...AU.st, last }; AU.msg = `Done: ${fmt(last.freed + last.recycled)} cleaned.`; celebrate(ids); }
+  if (S.tool === 'auto') drawAuto();
+}
+
 // ---------- buttons ----------
 el.cSkip.onclick = () => {
   if (stripResolve) return endStrip(false);
@@ -659,6 +725,7 @@ el.cGo.onclick = async () => {
   if (cardMode === 'review') { closeCard(); render(); return; }
   if (cardMode === 'apps') { if (S.info?.packaged) api.invoke('open_windows_page', { uri: 'ms-settings:appsfeatures' }); else uninstallQueue(); return; }
   if (cardMode === 'startup') { api.invoke('open_windows_page', { uri: 'ms-settings:startupapps' }); return; }
+  if (cardMode === 'auto') { saveAuto(); return; }
   if (cardMode === 'virus') { if (V.state === 'result' && V.res?.outcome !== 'clean') api.invoke('open_windows_page', { uri: 'windowsdefender:' }); else runVirus(); return; }
   const c = cat(S.queue[S.qi]);
   const paths = c.method === 'empty_bin' ? [] : [...(S.ticks.get(c.id) || [])];
@@ -685,4 +752,4 @@ el.go.onclick = () => {
 };
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && cardMode !== 'pick') { closeCard(); render(); } });
 
-(async () => { S.info = await api.invoke('system_info'); buildOrbs(); render(); })();
+(async () => { S.info = await api.invoke('system_info'); buildOrbs(); render(); requestAnimationFrame(() => requestAnimationFrame(placeStage)); })();

@@ -50,6 +50,7 @@ export function createStage(canvas) {
   const found = col(foundMat);
   const selMat = new THREE.MeshStandardMaterial({ color: '#ff8a3d', emissive: '#ff5a12', emissiveIntensity: 0.7, roughness: 0.35 });
   const sel = col(selMat);
+  const tintNow = new THREE.Color('#ff8a3d'), tintTo = new THREE.Color('#ff8a3d'), dark = new THREE.Color('#000000');
 
   const scan = new THREE.Mesh(new THREE.TorusGeometry(RAD + 0.02, 0.012, 12, 160), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0 }));
   scan.rotation.x = Math.PI / 2; G.add(scan);
@@ -68,7 +69,7 @@ export function createStage(canvas) {
 
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const st = {
-    t: 0, lit: 0, zoom: 1, zoomTo: 1, scanning: false, scanT: 0, burstT: -1, flashT: -1, shift: 0, shiftTo: 0,
+    t: 0, lit: 0, zoom: 1, zoomTo: 1, look: 0, lookTo: 0, pulse: 0, scanning: false, scanT: 0, burstT: -1, flashT: -1, shift: 0, shiftTo: 0,
     target: { used: 0.5, found: 0, sel: 0 }, cur: { used: 0, found: 0, sel: 0 },
   };
 
@@ -99,7 +100,11 @@ export function createStage(canvas) {
       return { cx: mid.x, cy: mid.y, r: Math.abs(edge.x - mid.x), top: top.y, bottom: bot.y, fillY: fill.y, ppu: Math.abs(edge.x - mid.x) / RAD, zoom: st.zoom };
     },
     shiftPx(px, ppu) { st.shiftTo = ppu ? -px / ppu : 0; },
-    zoom(z) { st.zoomTo = z; },
+    // Colour the jar's fill with whatever is being cleaned (null = the usual amber).
+    tint(hex) { tintTo.set(hex || '#ff8a3d'); },
+    // A short glow on the fill when something lands in it.
+    pulse() { st.pulse = Math.min(1.4, st.pulse + 0.35); },
+    zoom(z, look = (z - 1) * 1.2) { st.zoomTo = z; st.lookTo = look; },
   };
 
   let last = performance.now();
@@ -110,9 +115,9 @@ export function createStage(canvas) {
     rim.intensity = 180 * e; key.intensity = 2.2 * e; S.environmentIntensity = 0.05 + 0.85 * e; amb.intensity = 0.15 * e;
 
     const a = reduce ? -0.3 : -0.3 + Math.sin(st.t * 0.08) * 0.35;
-    st.shift = damp(st.shift, st.shiftTo, 4, dt); st.zoom = damp(st.zoom, st.zoomTo, 4, dt);
+    st.shift = damp(st.shift, st.shiftTo, 4, dt); st.zoom = damp(st.zoom, st.zoomTo, 4, dt); st.look = damp(st.look, st.lookTo, 4, dt);
     const D = 13.4 * st.zoom;
-    cam.position.set(Math.sin(a) * D + st.shift, 2.4 * st.zoom, Math.cos(a) * D); cam.lookAt(st.shift, 0.55 + (st.zoom - 1) * 1.2, 0);
+    cam.position.set(Math.sin(a) * D + st.shift, 2.4 * st.zoom, Math.cos(a) * D); cam.lookAt(st.shift, 0.55 + st.look, 0);
     if (st.flashT >= 0) {
       st.flashT += dt; const f = Math.min(1, st.flashT / 1.4);
       flashRing.scale.setScalar(1.4 + f * 9); flashRing.material.opacity = 0.9 * (1 - f);
@@ -126,7 +131,12 @@ export function createStage(canvas) {
     place(files, BASE, filesH);
     place(found, BASE + filesH, unselH);
     place(sel, BASE + filesH + unselH, selH);
-    selMat.emissiveIntensity = 0.55 + 0.2 * Math.sin(st.t * 3);
+    tintNow.lerp(tintTo, 1 - Math.exp(-dt * 3));
+    st.pulse = Math.max(0, st.pulse - dt * 2.2);
+    foundMat.color.copy(tintNow).lerp(dark, 0.62); foundMat.emissive.copy(tintNow);
+    foundMat.emissiveIntensity = 0.12 + 0.35 * st.pulse;
+    selMat.color.copy(tintNow); selMat.emissive.copy(tintNow).lerp(dark, 0.1);
+    selMat.emissiveIntensity = 0.55 + 0.2 * Math.sin(st.t * 3) + 0.4 * st.pulse;
 
     if (st.scanning) st.scanT += dt;
     const sp = st.scanning ? (st.scanT % 1.8) / 1.8 : 0;

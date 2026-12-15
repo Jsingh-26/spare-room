@@ -2,6 +2,7 @@ mod apps;
 mod clean;
 mod defender;
 mod scan;
+mod schedule;
 mod startup;
 mod sys;
 
@@ -72,6 +73,22 @@ async fn defender_scan() -> Result<defender::ScanResult, String> {
 }
 
 #[tauri::command]
+fn schedule_get() -> schedule::State {
+    schedule::state()
+}
+
+#[tauri::command]
+fn schedule_set(config: schedule::Config) -> Result<schedule::State, String> {
+    schedule::set(config)
+}
+
+/// Runs the scheduled clean now, so you can see what it does.
+#[tauri::command]
+async fn schedule_run_now(cats: Vec<String>) -> Result<schedule::LastRun, String> {
+    tauri::async_runtime::spawn_blocking(move || schedule::run_cats(cats, "now")).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn open_windows_page(uri: String) -> bool {
     sys::open_windows_page(&uri)
 }
@@ -131,9 +148,14 @@ fn show_in_explorer(path: String) {
 }
 
 pub fn run() {
+    // Started by the Windows schedule: clean the chosen safe items with no window, then quit.
+    if std::env::args().any(|a| a == "--auto-clean") {
+        schedule::run("schedule");
+        return;
+    }
     tauri::Builder::default()
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![bin_size, list_apps, uninstall_app, startup_list, startup_set, defender_scan, open_windows_page, system_info, scan, clean, relaunch_admin, show_in_explorer])
+        .invoke_handler(tauri::generate_handler![bin_size, schedule_get, schedule_set, schedule_run_now, list_apps, uninstall_app, startup_list, startup_set, defender_scan, open_windows_page, system_info, scan, clean, relaunch_admin, show_in_explorer])
         .run(tauri::generate_context!())
         .expect("error while running Spare Room");
 }

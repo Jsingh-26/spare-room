@@ -46,6 +46,7 @@ export function mockApi() {
   const store = new URLSearchParams(location.search).has('store'); // preview the Store build
   const cats = store ? CATS.filter((c) => !c.needs_admin) : CATS;
   let free = 61.4 * GB, bin = [1.2 * GB, 1204];
+  let sched = { enabled: false, cats: ['user_temp', 'browser_cache', 'crash_dumps'], every: 'week', hour: 13 }, lastRun = null;
   return {
     listen: async (ev, cb) => { handlers[ev] = cb; return () => delete handlers[ev]; },
     invoke: async (cmd, args) => {
@@ -56,6 +57,9 @@ export function mockApi() {
       if (cmd === 'startup_set') { const a = STARTUP.find((x) => x.id === args.id); if (a) a.enabled = args.on; return null; }
       if (cmd === 'defender_scan') { await new Promise((r) => setTimeout(r, 4000)); return { outcome: 'clean', detail: 'Scan starting...\nScan finished.' }; }
       if (cmd === 'open_windows_page') return true;
+      if (cmd === 'schedule_get') return { config: sched, last: lastRun, available: !store, task_present: sched.enabled };
+      if (cmd === 'schedule_set') { sched = { ...args.config }; return { config: sched, last: lastRun, available: true, task_present: sched.enabled }; }
+      if (cmd === 'schedule_run_now') { await new Promise((r) => setTimeout(r, 1800)); lastRun = { at: Date.now() / 1000, freed: 1.4 * GB, recycled: 0, skipped: 3, how: 'now' }; return lastRun; }
       if (cmd === 'system_info') return { drive: { letter: 'C:', total: 476 * GB, free }, is_admin: false, packaged: store, version: 'preview' };
       if (cmd === 'scan') {
         for (const c of cats) { await new Promise((r) => setTimeout(r, window.__fast ? 0 : 260)); handlers['scan-progress']?.({ payload: c }); }

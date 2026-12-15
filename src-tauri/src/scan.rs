@@ -257,7 +257,12 @@ fn add(
 }
 
 /// Runs every check. `progress(id)` is called after each category.
-pub fn scan_all(mut progress: impl FnMut(&Category)) -> (Vec<Category>, HashMap<&'static str, Found>) {
+pub fn scan_all(progress: impl FnMut(&Category)) -> (Vec<Category>, HashMap<&'static str, Found>) {
+    scan_some(|_| true, progress)
+}
+
+/// Runs only the checks `want` asks for (the scheduled clean uses this for the safe ones).
+pub fn scan_some(want: impl Fn(&str) -> bool, mut progress: impl FnMut(&Category)) -> (Vec<Category>, HashMap<&'static str, Found>) {
     let mut cats = Vec::new();
     let mut found: HashMap<&'static str, Found> = HashMap::new();
     let downloads = dirs::download_dir();
@@ -265,57 +270,75 @@ pub fn scan_all(mut progress: impl FnMut(&Category)) -> (Vec<Category>, HashMap<
     let win = sys::windows_dir();
 
     // 1. Your temp files
-    let tmp = vec![std::env::temp_dir()];
-    let f = collect(tmp.clone(), |_, m| older_than(m, Duration::from_secs(TEMP_HOURS * 3600)));
-    add(&mut progress, "user_temp", Method::Delete, false, false, tmp, f, HashMap::new(), &mut cats, &mut found);
+    if want("user_temp") {
+        let tmp = vec![std::env::temp_dir()];
+        let f = collect(tmp.clone(), |_, m| older_than(m, Duration::from_secs(TEMP_HOURS * 3600)));
+        add(&mut progress, "user_temp", Method::Delete, false, false, tmp, f, HashMap::new(), &mut cats, &mut found);
+    }
 
     // 2. Browser caches
-    let roots = browser_cache_roots();
-    let f = collect(roots.clone(), |_, _| true);
-    add(&mut progress, "browser_cache", Method::Delete, false, false, roots, f, HashMap::new(), &mut cats, &mut found);
+    if want("browser_cache") {
+        let roots = browser_cache_roots();
+        let f = collect(roots.clone(), |_, _| true);
+        add(&mut progress, "browser_cache", Method::Delete, false, false, roots, f, HashMap::new(), &mut cats, &mut found);
+    }
 
     // 3. Crash dumps and error reports (yours)
-    let roots: Vec<PathBuf> = la.iter().flat_map(|l| [l.join("CrashDumps"), l.join("Microsoft\\Windows\\WER\\ReportArchive"), l.join("Microsoft\\Windows\\WER\\ReportQueue")]).collect();
-    let f = collect(roots.clone(), |_, _| true);
-    add(&mut progress, "crash_dumps", Method::Delete, false, false, roots, f, HashMap::new(), &mut cats, &mut found);
+    if want("crash_dumps") {
+        let roots: Vec<PathBuf> = la.iter().flat_map(|l| [l.join("CrashDumps"), l.join("Microsoft\\Windows\\WER\\ReportArchive"), l.join("Microsoft\\Windows\\WER\\ReportQueue")]).collect();
+        let f = collect(roots.clone(), |_, _| true);
+        add(&mut progress, "crash_dumps", Method::Delete, false, false, roots, f, HashMap::new(), &mut cats, &mut found);
+    }
 
     // 4. Old downloads (not installers)
     let roots: Vec<PathBuf> = downloads.iter().cloned().collect();
-    let f = collect(roots.clone(), |p, m| !is_installer(p) && older_than(m, Duration::from_secs(DOWNLOAD_DAYS * 86400)));
-    add(&mut progress, "old_downloads", Method::Recycle, false, true, roots.clone(), f, HashMap::new(), &mut cats, &mut found);
+    if want("old_downloads") {
+        let f = collect(roots.clone(), |p, m| !is_installer(p) && older_than(m, Duration::from_secs(DOWNLOAD_DAYS * 86400)));
+        add(&mut progress, "old_downloads", Method::Recycle, false, true, roots.clone(), f, HashMap::new(), &mut cats, &mut found);
+    }
 
     // 5. Old installers in Downloads
-    let f = collect(roots.clone(), |p, m| is_installer(p) && older_than(m, Duration::from_secs(INSTALLER_DAYS * 86400)));
-    add(&mut progress, "old_installers", Method::Recycle, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
+    if want("old_installers") {
+        let f = collect(roots.clone(), |p, m| is_installer(p) && older_than(m, Duration::from_secs(INSTALLER_DAYS * 86400)));
+        add(&mut progress, "old_installers", Method::Recycle, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
+    }
 
     // 6. Duplicate files in your folders
-    let uf = user_folders();
-    let d = duplicates(&uf);
-    let notes: HashMap<PathBuf, String> = d.iter().map(|(p, _, o)| (p.clone(), o.to_string_lossy().to_string())).collect();
-    let f = d.into_iter().map(|(p, s, _)| (p, s)).collect();
-    add(&mut progress, "duplicates", Method::Recycle, false, true, uf.clone(), f, notes, &mut cats, &mut found);
+    if want("duplicates") {
+        let uf = user_folders();
+        let d = duplicates(&uf);
+        let notes: HashMap<PathBuf, String> = d.iter().map(|(p, _, o)| (p.clone(), o.to_string_lossy().to_string())).collect();
+        let f = d.into_iter().map(|(p, s, _)| (p, s)).collect();
+        add(&mut progress, "duplicates", Method::Recycle, false, true, uf.clone(), f, notes, &mut cats, &mut found);
+    }
 
     // 7. Large files (1 GB+) anywhere in your profile except AppData
-    let home = dirs::home_dir();
-    let roots: Vec<PathBuf> = home.iter().cloned().collect();
-    let skip: Vec<PathBuf> = home.iter().map(|h| h.join("AppData")).collect();
-    let mut f = Vec::new();
-    for r in &roots {
-        for (p, m) in walk(r, &skip) { if m.len() >= LARGE { f.push((p, m.len())); } }
+    if want("large_files") {
+        let home = dirs::home_dir();
+        let roots: Vec<PathBuf> = home.iter().cloned().collect();
+        let skip: Vec<PathBuf> = home.iter().map(|h| h.join("AppData")).collect();
+        let mut f = Vec::new();
+        for r in &roots {
+            for (p, m) in walk(r, &skip) { if m.len() >= LARGE { f.push((p, m.len())); } }
+        }
+        add(&mut progress, "large_files", Method::Recycle, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
     }
-    add(&mut progress, "large_files", Method::Recycle, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
 
     // 8. Empty folders
-    let roots: Vec<PathBuf> = [dirs::download_dir(), dirs::document_dir(), dirs::desktop_dir()].into_iter().flatten().collect();
-    let f = empty_folders(&roots).into_iter().map(|p| (p, 0)).collect();
-    add(&mut progress, "empty_folders", Method::Recycle, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
+    if want("empty_folders") {
+        let roots: Vec<PathBuf> = [dirs::download_dir(), dirs::document_dir(), dirs::desktop_dir()].into_iter().flatten().collect();
+        let f = empty_folders(&roots).into_iter().map(|p| (p, 0)).collect();
+        add(&mut progress, "empty_folders", Method::Recycle, false, true, roots, f, HashMap::new(), &mut cats, &mut found);
+    }
 
     // 9. Recycle Bin
-    let (bin_size, bin_count) = sys::recycle_bin_size();
-    let c = Category { id: "recycle_bin", size: bin_size, count: bin_count, method: Method::EmptyBin, needs_admin: false, review: false, items: vec![], truncated: false };
-    progress(&c);
-    cats.push(c);
-    found.insert("recycle_bin", Found { method: Method::EmptyBin, needs_admin: false, review: false, files: vec![], roots: vec![] });
+    if want("recycle_bin") {
+        let (bin_size, bin_count) = sys::recycle_bin_size();
+        let c = Category { id: "recycle_bin", size: bin_size, count: bin_count, method: Method::EmptyBin, needs_admin: false, review: false, items: vec![], truncated: false };
+        progress(&c);
+        cats.push(c);
+        found.insert("recycle_bin", Found { method: Method::EmptyBin, needs_admin: false, review: false, files: vec![], roots: vec![] });
+    }
 
     // 10-11 need admin, which the Store (packaged) build doesn't offer.
     if sys::is_packaged() {
@@ -323,14 +346,18 @@ pub fn scan_all(mut progress: impl FnMut(&Category)) -> (Vec<Category>, HashMap<
     }
 
     // 10. Windows temp (admin)
-    let roots = vec![win.join("Temp")];
-    let f = collect(roots.clone(), |_, m| older_than(m, Duration::from_secs(TEMP_HOURS * 3600)));
-    add(&mut progress, "windows_temp", Method::Delete, true, false, roots, f, HashMap::new(), &mut cats, &mut found);
+    if want("windows_temp") {
+        let roots = vec![win.join("Temp")];
+        let f = collect(roots.clone(), |_, m| older_than(m, Duration::from_secs(TEMP_HOURS * 3600)));
+        add(&mut progress, "windows_temp", Method::Delete, true, false, roots, f, HashMap::new(), &mut cats, &mut found);
+    }
 
     // 11. Windows Update download cache (admin)
-    let roots = vec![win.join("SoftwareDistribution\\Download")];
-    let f = collect(roots.clone(), |_, _| true);
-    add(&mut progress, "update_cache", Method::Delete, true, false, roots, f, HashMap::new(), &mut cats, &mut found);
+    if want("update_cache") {
+        let roots = vec![win.join("SoftwareDistribution\\Download")];
+        let f = collect(roots.clone(), |_, _| true);
+        add(&mut progress, "update_cache", Method::Delete, true, false, roots, f, HashMap::new(), &mut cats, &mut found);
+    }
 
     (cats, found)
 }

@@ -7,7 +7,8 @@ A small Windows app that finds space you can get back on your C: drive and clean
 - **Safe items are pre-ticked; your own files never are.** Old downloads, large files, old installers and the Recycle Bin each wait for your tick.
 - **Your own files go to the Recycle Bin**, so you can restore them. Only temp files and caches, which rebuild themselves, are deleted for good.
 - **Lists like File Explorer.** Every file list shows name, folder, size, date modified and date created, and sorts by any of them (biggest first).
-- **Three tools in the header:** Apps (remove apps you don't use, each through its own uninstaller, one at a time), Startup (switch apps off at sign-in, the way Task Manager does, and back on any time) and Virus check (runs a Microsoft Defender quick scan).
+- **Start where you want.** The start screen has one big Start cleaning button (nothing is scanned until you press it) and small buttons for Apps, Startup, Virus check and Auto clean.
+- **Four tools:** Apps (remove apps you don't use, each through its own uninstaller, one at a time), Startup (switch apps off at sign-in, the way Task Manager does, and back on any time), Virus check (runs a Microsoft Defender quick scan) and Auto clean (cleans the safe items you pick on a schedule).
 
 ## Install
 
@@ -44,6 +45,10 @@ Files that are in use (for example, a cache while the browser is open) are skipp
 - **Apps** lists desktop apps (from Windows' Uninstall registry keys) and Store apps (from Windows' package manager), with size and install date. Common preinstalled extras are labelled "Often unneeded"; nothing is ever ticked for you. You tick apps, press Uninstall, and confirm each one in Spare Room; then the app's own uninstaller runs (Store apps are removed the way Settings removes them). Windows doesn't record when an app was last used, so that isn't shown.
 - **Startup** lists what Windows starts at sign-in (Run keys and Startup folders). The switch writes the same "approved" flag Task Manager writes, so switching back on restores it exactly. Entries for all users need admin rights.
 - **Virus check** starts Microsoft Defender's own quick scan (`MpCmdRun.exe -Scan -ScanType 1`) and shows its result. Spare Room has no virus scanner of its own. Defender itself may use Microsoft's cloud protection if that's switched on in Windows Security; that is Windows, not Spare Room.
+
+## Auto clean
+
+Pick any of temp files, browser cache, crash reports and empty folders, and how often (every day, every Sunday, or the 1st of every month, at the hour you choose). Spare Room adds a task to Windows Task Scheduler for your account only, with no admin rights. The task starts Spare Room with `--auto-clean`: it cleans just those items with no window and quits. It runs only while you're signed in, catches up the next time it can if the PC was off, and never wakes the PC. Downloads, large files, installers, duplicates and the Recycle Bin are never cleaned automatically. Switch it off in Auto clean, which removes the task. Settings and the last result live in `%LOCALAPPDATA%\SpareRoom`.
 
 ## How it stays offline
 
