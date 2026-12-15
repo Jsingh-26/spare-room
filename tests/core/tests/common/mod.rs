@@ -3,6 +3,7 @@
 //! their own sub-folders, and the real Recycle Bin. Each test file runs in its own process.
 #![allow(dead_code)]
 
+#[cfg(not(windows))]
 use spare_room_core_tests::sys;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,7 +61,8 @@ pub fn setup(name: &str) -> Dirs {
         std::env::set_var("XDG_DATA_HOME", home.join("AppData/Local"));
         std::env::set_var("SystemRoot", root.join("Windows"));
         win = Some(root.join("Windows"));
-        let _ = fs::remove_dir_all(sys::fake_trash());
+        #[cfg(not(windows))]
+        { let _ = fs::remove_dir_all(sys::fake_trash()); }
     }
     let sub = |d: Option<PathBuf>| { let p = d.unwrap().join(&tag); fs::create_dir_all(&p).unwrap(); p };
     let la = dirs::data_local_dir().unwrap();
