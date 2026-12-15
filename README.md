@@ -12,9 +12,9 @@ A small Windows app that finds space you can get back on your C: drive and clean
 
 ## Install
 
-1. Open the newest release on this repo's **Releases** page and download **Spare-Room-Setup.exe** (installs for you only, no admin needed) or **Spare-Room-portable.zip** (unzip and run `Spare Room.exe`, keeping `WebView2Loader.dll` beside it).
+1. Download the installer, **[Spare-Room-Setup-1.4.0.exe](https://jaspreet-builds.vercel.app/downloads/Spare-Room-Setup-1.4.0.exe)** (installs for you only, no admin needed). Every change is also built and tested on a Windows machine by this repo's Actions, which keep the built app as a download for a while.
 2. Windows SmartScreen may say "Windows protected your PC", because the app isn't code-signed. Click **More info**, then **Run anyway**.
-3. Open Spare Room from the Start menu and press **Scan**.
+3. Open Spare Room from the Start menu or the desktop and press **Start cleaning**. The first time, it offers a desktop shortcut and starting with Windows.
 
 Needs Windows 10 or 11 with the Microsoft Edge WebView2 Runtime, which Windows 11 and up-to-date Windows 10 already include.
 
