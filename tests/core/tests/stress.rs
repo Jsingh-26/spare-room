@@ -37,19 +37,21 @@ fn big_folder_scans_in_reasonable_time() {
 #[test]
 fn duplicate_check_stops_at_its_time_limit() {
     let d = setup("dup-limit");
-    // 12 files of 400 MB that look the same for their first 64 KB, so each needs a full read.
-    for i in 0..12 {
+    // Files that look the same for their first 64 KB, so each needs a full read: far more than
+    // the 1-second limit allows. (Sparse on Linux; real disk space on Windows, so fewer there.)
+    let (n, size) = if cfg!(windows) { (12, 400_000_000) } else { (48, 2_000_000_000) };
+    for i in 0..n {
         let p = d.videos.join(format!("camera-{i}.mov"));
         let f = fs::File::create(&p).unwrap();
-        f.set_len(400_000_000).unwrap();
+        f.set_len(size).unwrap();
     }
-    std::env::set_var("SPARE_ROOM_DUP_SECONDS", "2");
+    std::env::set_var("SPARE_ROOM_DUP_SECONDS", "1");
     let t = Instant::now();
     let (cats, _) = scan::scan_all(|_| {});
     let took = t.elapsed();
     std::env::remove_var("SPARE_ROOM_DUP_SECONDS");
     let (_, cut) = by_id(&cats, "duplicates").unwrap();
-    println!("duplicates with a 2 s limit: whole scan {took:?}, cut {cut:?}");
+    println!("duplicates with a 1 s limit: whole scan {took:?}, cut {cut:?}");
     assert_eq!(cut, Some("time"));
     assert!(took < Duration::from_secs(20), "the limit held: {took:?}");
     // Everything after it still ran.
