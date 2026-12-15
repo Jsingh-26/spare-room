@@ -131,7 +131,7 @@ let orbFit = 1;
 function orbCols(span, carded) {
   const nl = LEFT.filter((id) => orbs.has(id)).length, nr = PICK_ORDER.filter((id) => orbs.has(id)).length;
   // Beside an open card width is short, so the icons stay in narrow columns and get smaller instead.
-  if (carded) { const rows = Math.max(1, Math.floor(span / 64)); return { colsL: Math.max(nl > 4 ? 2 : 1, Math.min(3, Math.ceil(nl / rows))), colsR: Math.min(2, Math.ceil(nr / rows)) }; }
+  if (carded) { const rows = Math.max(1, Math.floor(span / 64)); return { colsL: Math.max(nl > 4 ? 2 : 1, Math.min(3, Math.ceil(nl / rows))), colsR: 1 }; }
   const rows = Math.max(1, Math.floor(span / 78));
   return { colsL: Math.min(4, Math.max(nl > 4 ? 2 : 1, Math.ceil(nl / rows))), colsR: Math.min(4, Math.max(2, Math.ceil(nr / rows))) };
 }
@@ -146,7 +146,10 @@ function layoutOrbs(t) {
   // its two-line label always fit.
   const { colsL, colsR } = orbCols(span, carded);
   const most = Math.max(Math.ceil(left.length / colsL), Math.ceil(right.length / colsR));
-  orbFit = Math.max(0.4, Math.min(1, (span / most - 40) / 92));
+  // Short of room: smaller labels (the 'tight' look) and smaller balls, never overlapping.
+  const cell = span / most, tight = cell < 72;
+  el.body.classList.toggle('tight', tight);
+  orbFit = Math.max(0.22, Math.min(1, (cell - (tight ? 30 : 40)) / 92));
   const place = (list, side, cols) => {
     for (let col = 0; col < cols; col++) {
       const mine = list.filter((_, k) => k % cols === col), step = span / mine.length;
@@ -166,7 +169,7 @@ stage.onFrame = (dt) => {
   layoutOrbs(t);
   const k = orbFit * (el.body.classList.contains('carded') ? 0.86 : 1); // sized to the space they have
   for (const [, o] of orbs) {
-    let target = o.dTo * k;
+    let target = Math.max(20, o.dTo * k);
     if (o.cleaning) target = (o.from + (o.to * k - o.from) * o.shrink);
     o.d += (target - o.d) * Math.min(1, dt * (o.cleaning ? 14 : 6));
     o.el.style.transform = `translate(${o.x}px, ${o.y}px)`;

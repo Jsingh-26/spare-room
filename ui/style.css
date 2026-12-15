@@ -276,3 +276,6 @@ body[data-phase="idle"] .actions, body[data-phase="done"] .actions { bottom: 112
   body[data-phase="idle"] .actions, body[data-phase="done"] .actions { bottom: 84px; }
   .cardwrap { top: 58px; bottom: 14px; }
 }
+body.tight .orb .lbl { top: calc(var(--d) / 2 + 3px); line-height: 1.15; }
+body.tight .orb .lbl b { font-size: 10.5px; }
+body.tight .orb .lbl .v { font-size: 10.5px; }
